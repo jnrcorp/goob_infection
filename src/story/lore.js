@@ -28,51 +28,51 @@ export const FLYERS = [
 // 'folder' (manila), 'paper' (white printout), 'note' (yellow sticky note).
 export const FILES = [
   {
-    id: 'returned-mail', title: 'Returned mail', kind: 'paper', at: { x: 21.6, y: 0.9, z: 6.5 },
+    id: 'returned-mail', where: "the counter in the 1F mail room", title: 'Returned mail', kind: 'paper', at: { x: 21.6, y: 0.9, z: 6.5 },
     body: `RETURN TO SENDER\n\nAddressee: PHIL HAMMOND, Goob Co. Mail Room\n\nNo longer at this address.\nForwarding address, stamped in green ink:\n\n    GOOB CO. B1 — VAT 3\n\nSomeone has written underneath in pencil: "Phil IS the mail room. Who stamped this?"`,
   },
   {
-    id: 'infirmary-log', title: 'Infirmary visit log', kind: 'folder', at: { x: 22.0, y: 0.9, z: 23.6 },
+    id: 'infirmary-log', where: "the counter in the 1F infirmary", title: 'Infirmary visit log', kind: 'folder', at: { x: 22.0, y: 0.9, z: 23.6 },
     body: `INFIRMARY — VISIT LOG (excerpt)\n\n• Night crew: headaches after cleaning B1. Says the vats "hum her name." Rest prescribed.\n• Sales: nausea after his Employee of the Month party. Says the cake "tasted green." Rest prescribed.\n• Night crew (again): reports the humming now knows her address.\n\nNOTE FROM MANAGEMENT: Do not refer staff to B1 for any reason. Do not write down what they say about it.`,
   },
   {
-    id: 'sticky-gary', title: 'Sticky note on a table', kind: 'note', at: { x: 3.5, y: 0.76, z: 17.1 },
+    id: 'sticky-gary', where: "a table in the 1F break room", title: 'Sticky note on a table', kind: 'note', at: { x: 3.5, y: 0.76, z: 17.1 },
     body: `Has anyone seen Gary?\n\nHis mug is still in the sink and his lunch is still in the fridge. HR says he "transferred to a new position."\n\nHe didn't say goodbye. Gary says goodbye to the VENDING MACHINE.\n\n— Nell`,
   },
   {
-    id: 'hr-memo', title: 'HR memo to Dale', kind: 'folder', at: { x: 0.45, y: 5.3, z: 5.3 },
+    id: 'hr-memo', where: "the 2F manager's office", title: 'HR memo to Dale', kind: 'folder', at: { x: 0.45, y: 5.3, z: 5.3 },
     body: `TO: Dale, Floor Manager\nFROM: Human Resources\nRE: Your questions about the transfer list\n\nDale,\n\nPlease stop asking where the transferred employees were transferred TO. They were transferred. That is the whole sentence.\n\nThe rotation continues as scheduled. Please keep morale high and keep announcing the winners with the same enthusiasm.\n\nWe appreciate your enthusiasm.`,
   },
   {
-    id: 'badge-log', title: 'Badge access printout', kind: 'paper', at: { x: 21.5, y: 4, z: 12.5 },
+    id: 'badge-log', where: "the floor of the 2F IT closet", title: 'Badge access printout', kind: 'paper', at: { x: 21.5, y: 4, z: 12.5 },
     body: `BADGE ACCESS REPORT — DOOR: B1 VAT ROOM\n\nG. PRUITT      IN 23:14   OUT —\nD. OKAFOR      IN 02:51   OUT —\nP. HAMMOND     IN 19:02   OUT —\nR. DELGADO     IN 04:40   OUT —\nK. ASHBY       IN 22:37   OUT —\nV. (EXEC)      IN 23:10   OUT 23:58\nV. (EXEC)      IN 02:45   OUT 03:30\n\nAlert: 5 badges entered with no exit recorded. Alert dismissed by: V. (EXEC)`,
   },
   {
-    id: 'copier-page', title: 'Page stuck in the copier', kind: 'paper', at: { x: 23.6, y: 4.9, z: 9.8 },
+    id: 'copier-page', where: "the copier in the 2F copy room", title: 'Page stuck in the copier', kind: 'paper', at: { x: 23.6, y: 4.9, z: 9.8 },
     body: `...batch yield improves markedly with fresh input. Input from the Employee of the Month program shows the highest purity to date. Recommend increasing the award to twice monthly.\n\n[the rest of the page is torn off]\n\nAcross the top, someone has scrawled: "INPUT?? what input"`,
   },
   {
-    id: 'lab-log', title: "Dr. Pell's lab log", kind: 'folder', at: { x: 21.2, y: -3.1, z: 16.8 },
+    id: 'lab-log', where: "a bench in the B1 goob lab", title: "Dr. Pell's lab log", kind: 'folder', at: { x: 21.2, y: -3.1, z: 16.8 },
     body: `LAB LOG — DR. PELL\n\nDay 1: Batch 7 settled nicely. Good color.\nDay 4: Batch 7 hums at night. Pitch matches no machine in the building.\nDay 9: The hum sounds like Rosa laughing. Rosa from the night crew. I haven't seen Rosa in weeks.\nDay 12: I asked the batch to stop. It said my name.\nDay 13: Requesting a transfer.\nDay 13, later: Request denied. Congratulations on being nominated for Employee of the Month.`,
   },
   {
-    id: 'vat-clipboard', title: 'Vat room clipboard', kind: 'folder', at: { x: 17.4, y: -4, z: 17.2 },
+    id: 'vat-clipboard', where: "the B1 vat room", title: 'Vat room clipboard', kind: 'folder', at: { x: 17.4, y: -4, z: 17.2 },
     body: `VAT ASSIGNMENTS\n\nVAT 1 — PRUITT, G.     (settled)\nVAT 2 — OKAFOR, D.     (settled)\nVAT 3 — HAMMOND, P.    (settled)\nVAT 4 — DELGADO, R.    (humming — monitor)\nVAT 5 — ASHBY, K.      (new)\nVAT 6 — RESERVED: see this month's rotation\n\nReminder: remove badges and lanyards before input. They clog the filters.`,
   },
   {
-    id: 'board-email', title: 'Printed email', kind: 'paper', at: { x: 8.1, y: -3.24, z: 20.25 },
+    id: 'board-email', where: "a desk in the B1 server room", title: 'Printed email', kind: 'paper', at: { x: 8.1, y: -3.24, z: 20.25 },
     body: `FROM: Board of Directors\nTO: Victoria (CEO)\nSUBJECT: Mars program — approved\n\nThe board approves the Mars program. Shipments leave quarterly. No returns, no inspections, no questions at the far end.\n\nWhatever the vats can't use goes on the shuttle. Mars has a lot of room.\n\nPlease delete this email.\n\n[Printed by: D. OKAFOR, IT — 02:43]`,
   },
   {
-    id: 'personnel', title: 'Employee of the Month criteria', kind: 'folder', at: { x: 6, y: 8, z: 20.3 },
+    id: 'personnel', where: "the 3F records room", title: 'Employee of the Month criteria', kind: 'folder', at: { x: 6, y: 8, z: 20.3 },
     body: `CONFIDENTIAL — EMPLOYEE OF THE MONTH PROGRAM\n\nSelection criteria:\n  ✓ Reliable\n  ✓ Few close friends at the company\n  ✓ Not likely to be missed quickly\n  ✓ Healthy\n\nThe winner receives a gold plaque and is transferred within 30 days.\n\nPrevious winners: Pruitt, Okafor, Hammond, Delgado, Ashby.\nNext on the rotation: see attached.\n\n[The attachment is a photo of your desk.]`,
   },
   {
-    id: 'ceo-letter', title: "Victoria's unsent letter", kind: 'paper', at: { x: 4.1, y: 8.76, z: 4.5 },
+    id: 'ceo-letter', where: "the desk in the 3F CEO's office", title: "Victoria's unsent letter", kind: 'paper', at: { x: 4.1, y: 8.76, z: 4.5 },
     body: `I didn't invent goob. My father found it, the first time a man fell into a vat and the batch came out perfect.\n\nGoob only comes from people. Every jar we sell is somebody. I've made my peace with it. The shareholders have made their peace with it.\n\nI keep the plaques in my desk drawer. Five of them now. I polish them on Fridays.\n\nI will not send this letter.\n\n— V`,
   },
   {
-    id: 'napkin', title: 'Napkin on the bar', kind: 'note', at: { x: 23.4, y: 8.9, z: 19.2 },
+    id: 'napkin', where: "the bar in the 3F executive lounge", title: 'Napkin on the bar', kind: 'note', at: { x: 23.4, y: 8.9, z: 19.2 },
     body: `Next month's rotation:\n\nThe new kid on 2F. The one Dale calls "champ."\nReliable. Keeps to themselves. Nobody would notice for a week.\n\nOrder the gold plaque.\n\n— V`,
   },
 ];

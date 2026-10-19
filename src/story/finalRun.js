@@ -35,7 +35,8 @@ const ESCORT_THREATS = [
   { name: 'Walt', x: 21.5, y: 0, z: 3 }, { name: 'Gus', x: 12, y: 0, z: -4 }, { name: 'Pat', x: 22, y: 0, z: -5 },
 ];
 const SAFE = { x0: 10, z0: -14, x1: 26, z1: -3 }; // the police line in the lot
-const FOLLOW_GAP = 1.6;      // how close followers keep to you
+const FOLLOW_SLACK = 0.6;    // close enough to their place behind you to stop
+const FOLLOW_ROW = 0.9;      // spacing of their places in the group behind you
 const REINFECT_RANGE = 0.85;
 const REINFECT_TIME = 1.3;
 
@@ -275,6 +276,24 @@ export class FinalRun {
     return true;
   }
 
+  // Where follower i walks to: their own place in a loose group behind you
+  // (rows of three, 0.9 m apart), pulled in short of any wall so it's on
+  // your side of it. (All aiming for the same spot, the first few filled it
+  // and the rest jammed the doorway behind them.)
+  followSlot(i, player) {
+    const row = Math.floor(i / 3);
+    const col = (i % 3) - 1;
+    const back = { x: Math.sin(player.yaw), z: Math.cos(player.yaw) };
+    const side = { x: back.z, z: -back.x };
+    const ox = back.x * (1.2 + row * FOLLOW_ROW) + side.x * col * FOLLOW_ROW;
+    const oz = back.z * (1.2 + row * FOLLOW_ROW) + side.z * col * FOLLOW_ROW;
+    const len = Math.hypot(ox, oz);
+    const origin = new THREE.Vector3(player.pos.x, player.pos.y + 0.6, player.pos.z);
+    const room = this.ch2.collision.raycastWalls(origin, new THREE.Vector3(ox / len, 0, oz / len), len + 0.4) - 0.4;
+    const k = Math.max(0.3, Math.min(len, room)) / len;
+    return new THREE.Vector3(player.pos.x + ox * k, player.pos.y, player.pos.z + oz * k);
+  }
+
   updateEscort(dt) {
     const player = this.ch2.player;
     // Followers walk to just behind you (unless safe, or infected).
@@ -284,12 +303,14 @@ export class FinalRun {
       const nav = this.followers[0]?.env.nav;
       this.followers.forEach((npc, i) => {
         if (npc.safe || npc.infected) return;
-        const d = Math.hypot(npc.pos.x - player.pos.x, npc.pos.z - player.pos.z);
-        if (d < FOLLOW_GAP + 0.3 * (i % 3) && Math.abs(npc.pos.y - player.pos.y) < 1) {
+        // At their place (or right beside you): stand there.
+        const behind = this.followSlot(i, player);
+        const sameFloor = Math.abs(npc.pos.y - player.pos.y) < 1;
+        const atSlot = Math.hypot(npc.pos.x - behind.x, npc.pos.z - behind.z) < FOLLOW_SLACK;
+        if (sameFloor && (atSlot || Math.hypot(npc.pos.x - player.pos.x, npc.pos.z - player.pos.z) < 1)) {
           npc.path = null;
           return;
         }
-        const behind = new THREE.Vector3(player.pos.x + Math.sin(player.yaw) * 1.2, player.pos.y, player.pos.z + Math.cos(player.yaw) * 1.2);
         const route = nav ? nav.path(nav.nearest(npc.pos), nav.nearest(behind), true) ?? [] : [];
         npc.walkPath([...route.slice(1), behind]);
       });

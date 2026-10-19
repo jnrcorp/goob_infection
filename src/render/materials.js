@@ -57,6 +57,10 @@ export function createMaterials(renderer, preset) {
     mats[name] = new THREE.MeshLambertMaterial({ color });
   }
   mats.tint = new THREE.MeshLambertMaterial({ color: 0x1b2328 });
+  // Restroom fixtures: glazed porcelain basins, and mirrors (a cool pale
+  // gray with a little glow, so they read as reflective in a matte world).
+  mats.porcelain = new THREE.MeshLambertMaterial({ color: 0xf3f3ee, emissive: 0x161614 });
+  mats.mirror = new THREE.MeshLambertMaterial({ color: 0xaebcc4, emissive: 0x2a3236 });
   mats.glass = new THREE.MeshLambertMaterial({
     color: 0xb8d4dc, transparent: true, opacity: 0.18,
     depthWrite: false, side: THREE.DoubleSide,

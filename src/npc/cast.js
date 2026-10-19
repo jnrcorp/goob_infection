@@ -313,6 +313,37 @@ function trophy(ctx, seat) {
 // themselves (chapter 2's guards): [{ pos }].
 const PERSONAL_SPACE = 0.8;
 const SEPARATE_PASSES = 3;
+const PUSH_REACH = 0.9;   // meters from you: close enough to shove
+const PUSH_AHEAD = 0.3;   // ... and this far in front of where you're heading (cosine)
+const PUSH_SPEED = 2.6;   // m/s at most that you move them
+
+// You can shove people out of your way: walk into someone standing or
+// walking about (not sitting at a desk, not mid-conversation) and they're
+// moved aside, off your line, a little ahead. They still bump into walls and
+// doors, so nobody gets pushed through anything.
+export function pushAside(npcs, player, dt) {
+  const speed = Math.hypot(player.vel.x, player.vel.z);
+  if (speed < 0.4 || player.rig || player.noclip) return;
+  const fx = player.vel.x / speed;
+  const fz = player.vel.z / speed;
+  for (const npc of npcs) {
+    if (!npc.person.root.visible || !npc.collider.enabled || npc.seated || npc.talking || npc.frozen) continue;
+    if (Math.abs(npc.pos.y - player.pos.y) > 1) continue;
+    const ox = npc.pos.x - player.pos.x;
+    const oz = npc.pos.z - player.pos.z;
+    const d = Math.hypot(ox, oz);
+    if (d > PUSH_REACH || d < 1e-4 || (ox * fx + oz * fz) / d < PUSH_AHEAD) continue;
+    const side = ox * -fz + oz * fx >= 0 ? 1 : -1; // which side of your line they're on
+    let px = fx * 0.5 - fz * side;
+    let pz = fz * 0.5 + fx * side;
+    const len = Math.hypot(px, pz);
+    px /= len;
+    pz /= len;
+    const amount = Math.min(speed, PUSH_SPEED) * dt;
+    npc.move(px * amount, pz * amount);
+    npc.syncBody();
+  }
+}
 function separate(all, extras = []) {
   // Hidden people (chapter 2 borrows a few; the rest are put away) don't count.
   const npcs = [...all.filter((n) => n.person.root.visible), ...extras.map((e) => ({ pos: e.pos, seated: true, fixed: true }))];

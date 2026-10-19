@@ -14,6 +14,7 @@ const LOGO = { bg: '#102414', fg: '#6cff4a' };
 const HAZARD = { bg: '#e2ba24', fg: '#1e1e1e' };
 const DANGER = { bg: '#8e1f1f', fg: '#f4e6e6' };
 const MEDICAL = { bg: '#f2f2ee', fg: '#b0282a' };
+const RESTROOM_SIGN = { bg: '#20406e', fg: '#f2f4f8' };
 
 // Places furniture, props and signs. Returns objects the game needs later.
 export function furnish({ builder: b, scene, materials }) {
@@ -33,10 +34,24 @@ export function furnish({ builder: b, scene, materials }) {
   b.box(7.2, 0, 2.2, 7.9, 2.1, 6.2, null);
   sign(scene, 'LOCKERS', 4, 2.55, 10.12, 'n', { w: 1.2, h: 0.28 });
 
-  // Restroom
-  stallRow(b, 8.14, 0.1, 0, 3);
-  sinks(b, 13.35, 3, 13.9, 6.2);
-  sign(scene, 'RESTROOM', 11, 2.55, 10.12, 'n', { w: 1.2, h: 0.28 });
+  // Restrooms: the men's on the west (left as you come in), the women's on
+  // the east, each with two stalls along the back wall and two sinks; the
+  // men's has urinals on the divider. Signs on the privacy wall point the way.
+  const mens = stallRow(b, 8.14, 0.1, 0, 2);
+  const womens = stallRow(b, 11.46, 0.1, 0, 2);
+  out.stallDoors = [...mens.doors, ...womens.doors];
+  out.toilets = [...mens.toilets, ...womens.toilets];
+  for (const z of [3.0, 4.0]) out.toilets.push(urinal(b, 10.9, z));
+  b.box(10.4, 0.35, 3.47, 10.9, 1.65, 3.53, 'stall', NC); // privacy screen between them
+  out.faucets = [
+    ...sinks(b, 8.1, 5.2, 8.65, 6.8, 0, 'w').map((f, i) => ({ ...f, id: `1F-men-${i}` })),
+    ...sinks(b, 13.35, 5.2, 13.9, 6.8, 0, 'e').map((f, i) => ({ ...f, id: `1F-women-${i}` })),
+  ];
+  sign(scene, 'RESTROOMS', 11, 2.55, 10.12, 'n', { w: 1.4, h: 0.28 });
+  sign(scene, '◀ MEN', 10.25, 1.7, 8.92, 'n', { w: 1.0, h: 0.3, ...RESTROOM_SIGN });
+  sign(scene, 'WOMEN ▶', 11.75, 1.7, 8.92, 'n', { w: 1.0, h: 0.3, ...RESTROOM_SIGN });
+  sign(scene, 'MEN', 9.0, 2.45, 8.68, 's', { w: 0.6, h: 0.24, ...RESTROOM_SIGN });
+  sign(scene, 'WOMEN', 13.0, 2.45, 8.68, 's', { w: 0.7, h: 0.24, ...RESTROOM_SIGN });
 
   // Lobby
   counter(b, 17.6, 6, 20.4, 6.6);
@@ -168,8 +183,10 @@ export function furnish({ builder: b, scene, materials }) {
   waterCooler(b, 23.5, 17, y);
 
   // Restroom
-  stallRow(b, 17.86, 23.9, 2, 2, y);
-  sinks(b, 15.1, 17, 15.6, 19, y);
+  const stalls2 = stallRow(b, 17.86, 23.9, 2, 2, y);
+  out.stallDoors.push(...stalls2.doors);
+  out.toilets.push(...stalls2.toilets);
+  out.faucets.push(...sinks(b, 15.1, 17, 15.6, 19, y, 'w').map((f, i) => ({ ...f, id: `2F-${i}` })));
 
   // Open office extras
   printer(b, 11.5, 12.3, 0, y);
@@ -200,7 +217,7 @@ export function furnish({ builder: b, scene, materials }) {
   furnishRoof(b, scene, out);
   out.launch = furnishLaunchSite(b, scene, rng);
   furnishOutdoors(b, scene, rng);
-  furnishHome(b, scene);
+  furnishHome(b, scene, out);
 
   // Air vent grilles, low on the walls.
   for (const v of BUILDING.vents) vent(b, v);
@@ -330,6 +347,16 @@ function furnishOutdoors(b, scene, rng) {
   sign(scene, 'DELIVERIES', 36.12, 2.6, 15.5, 'e', { w: 1.4, h: 0.3, ...HAZARD });
 }
 
+// A wall-hung urinal on the west face of a wall at x (facing -x), centered on
+// z, with a chrome flush valve above. Returns its flush handle (toilets.js).
+function urinal(b, x, z) {
+  b.roundBox(x - 0.34, 0.45, z - 0.19, x, 1.05, z + 0.19, 'porcelain', 0.08, { shadow: true });
+  b.box(x - 0.36, 0.55, z - 0.13, x - 0.33, 0.8, z + 0.13, 'porcelain', NC); // the lip
+  b.shape(new THREE.CylinderGeometry(0.015, 0.015, 0.3, 10), 'steel', x - 0.06, 1.2, z);
+  b.shape(new THREE.CylinderGeometry(0.03, 0.03, 0.08, 12), 'steel', x - 0.06, 1.36, z);
+  return { x: x - 0.1, y: 1.36, z: z - 0.03, yaw: Math.PI * 1.5, bowl: { x: x - 0.17, z } };
+}
+
 // Parked car, pointing along z: body, cabin, wheels.
 // A parked sedan (nose toward -z): rounded body, glass cabin, wheels, lights.
 function car(b, x, z, paint) {
@@ -386,7 +413,7 @@ function vent(b, { x, y, z, facing }) {
 // Your house (see BUILDING's home rooms). The things you use in the morning
 // (alarm clock, sink, shower, coffee maker, toaster, wardrobe, key hook) are
 // added by the morning routine (story/morning.js); this is the rest.
-function furnishHome(b, scene) {
+function furnishHome(b, scene, out) {
   // Bedroom: a double bed with its head against the south wall, a
   // nightstand, a rug and a wardrobe.
   b.box(-59.6, 0, -25.95, -58.0, 0.6, -23.9, null);
@@ -455,6 +482,9 @@ function furnishHome(b, scene) {
   b.shape(arch, 'steel', sinkX, 1.245, -21.81);
   b.shape(new THREE.CylinderGeometry(0.016, 0.014, 0.07, 12), 'steel', sinkX, 1.21, -21.72);
   b.roundBox(sinkX + 0.05, 0.93, -21.93, sinkX + 0.14, 0.95, -21.89, 'steel', 0.006, NC); // handle
+  out.faucets.push({ id: 'home-kitchen', spout: { x: sinkX, y: 1.175, z: -21.72 }, basinY: SINK.bottom, pick: { x: sinkX, y: 1.12, z: -21.84 } });
+  // (The bathroom sink's faucet is a prop in story/morning.js.)
+  out.faucets.push({ id: 'home-bath', spout: { x: -52.6, y: 1.16, z: -25.74 }, basinY: 0.918, pick: { x: -52.6, y: 1.1, z: -25.84 } });
   // Cooktop: a black glass top with four burners, over an oven with a
   // window, a handle and control knobs.
   const COOK = { x0: -51.55, x1: -50.85, z0: -21.9, z1: -21.4 };

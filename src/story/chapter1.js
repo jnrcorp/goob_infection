@@ -27,11 +27,11 @@ const OBJECTIVES = {
   GET_VACUUM: 'Grab the containment vacuum beside the freezer door.',
   CLEANUP: 'Vacuum up all the goob. Empty the tank into yellow biohazard bins.',
   LAST_TANK: 'Empty your tank into a biohazard bin.',
-  SECURE: (loaded) => `Put the biohazard bins in the secure freezer (${loaded}/${BIN_COUNT}): grab one with E and push it in.`,
+  SECURE: (loaded) => `Put the biohazard bins in the secure freezer (${loaded}/${BIN_COUNT}): grab one (E), push it in, and let go (Q).`,
   LOCK_FREEZER: 'Close and lock the secure freezer.',
   GET_ANTIDOTE: 'Get the antidote from the infirmary, next to the elevator on 1F.',
   CURE: (cured, total) => `Cure everyone: hold F to spray the antidote (${cured}/${total} cured).`,
-  INVESTIGATE: (found) => `Something's wrong at Goob Co. Find out where goob really comes from: read the files around the building (${Math.min(found, FILES_NEEDED)}/${FILES_NEEDED}). J shows what you've found.`,
+  INVESTIGATE: (found, next) => `Something's wrong at Goob Co. Find out where goob really comes from: read the files around the building (${Math.min(found, FILES_NEEDED)}/${FILES_NEEDED}).${next ? ` Nearest one you haven't read: ${next}.` : ''} Pressing 'J' shows what you've found.`,
   CONFRONT: 'Confront Victoria, the CEO, in the 3F boardroom.',
   ESCAPE: (seconds) => `LOCKDOWN! Get out of the building with the files before it seals (${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}).`,
 };
@@ -181,7 +181,7 @@ export class Chapter1 {
     const o = OBJECTIVES[state];
     if (state === 'SECURE') return o(this.hauler.loadedCount);
     if (state === 'CURE') return o(this.curedCount, this.cast.all.length);
-    if (state === 'INVESTIGATE') return o(this.filesFound);
+    if (state === 'INVESTIGATE') return o(this.filesFound, this.nearestFile()?.file.where);
     if (state === 'ESCAPE') return o(this.escapeTime ?? difficulty().lockdownSeconds);
     return o ?? null;
   }
@@ -301,6 +301,7 @@ export class Chapter1 {
     this.morning.update(dt, input, active);
     this.runTimers(dt);
     this.updateFreezerLock();
+    this.updateFileHint(dt);
     this.updateEscape(dt);
     this.ch2.update(dt);
     this.ending.update(dt);
@@ -714,9 +715,42 @@ export class Chapter1 {
     sfx.pickup();
     this.onFileFound?.(item.file);
     await this.reader.open(item.file);
-    this.hud.toast(`File found (${this.filesFound}/${this.files.length}). Press J to reread your files.`, 2.5);
+    const saved = this.outbreak && this.chapter === 1; // (chapter 2's checkpoints don't keep files)
+    this.hud.toast(`File found (${this.filesFound}/${this.files.length}).${saved ? ' Checkpoint saved.' : ''} Pressing 'J' shows your files again.`, 2.5);
     if (this.state === 'INVESTIGATE') this.hud.setObjective(this.objectiveFor('INVESTIGATE'));
+    // Every file is a checkpoint (and the autosave), once there's anything to lose.
+    if (saved) this.saveCheckpoint();
     this.checkInvestigation();
+  }
+
+  // The unread file closest to you (another floor counts as further away),
+  // for the investigation's hint.
+  nearestFile() {
+    const p = this.player.pos;
+    let best = null;
+    let bestScore = Infinity;
+    for (const item of this.files) {
+      if (item.found) continue;
+      const at = item.file.at;
+      const score = Math.hypot(at.x - p.x, at.z - p.z) + Math.abs(at.y - p.y) * 6;
+      if (score < bestScore) {
+        bestScore = score;
+        best = item;
+      }
+    }
+    return best;
+  }
+
+  // While investigating, keep the hint pointing at the nearest unread file.
+  updateFileHint(dt) {
+    if (this.state !== 'INVESTIGATE' || this.busy) return;
+    this.fileHintIn = (this.fileHintIn ?? 0) - dt;
+    if (this.fileHintIn > 0) return;
+    this.fileHintIn = 1;
+    const next = this.nearestFile();
+    if (next === this.hintedFile) return;
+    this.hintedFile = next;
+    this.hud.setObjective(this.objectiveFor('INVESTIGATE'));
   }
 
   // Enough files read after the cure: time to see Victoria.

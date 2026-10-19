@@ -14,6 +14,20 @@ const AVOID_AHEAD = 2.2;    // meters ahead to steer around people
 const AVOID_WIDTH = 1.1;    // ... within this far either side of the way
 const ROOM_CHECK = 0.1;  // seconds between measuring the room around them
 const ROOM_RANGE = 1.2;  // meters: further than any arm reaches
+// Getting nowhere: every PROGRESS_WINDOW seconds spent trying to walk, if
+// they've covered less than PROGRESS_MIN of the distance they should have
+// (pressed into a door frame, a corner, a knot of people), they step off the
+// clearest way round for a moment, then carry on.
+const PROGRESS_WINDOW = 0.5;
+const PROGRESS_MIN = 0.25;
+const DETOUR_TIME = 0.7;          // seconds walking the detour
+const DETOUR_CLEAR = 1.0;         // meters of room wanted that way
+const DETOUR_ANGLES = [0.6, 1.1, 1.6, 2.2, 2.8]; // radians off the way they want, tried both sides
+const STUCK_TELEPORT = 4;         // windows without progress (2 s) before a walker skips to its waypoint
+const MAKE_WAY_REACH = 1.3;       // meters: someone this close in front of a stuck walker steps aside
+const MAKE_WAY_TIME = 0.8;        // seconds they spend stepping aside
+const MAKE_WAY_SPEED = 1.2;       // m/s
+const tmpBox = new Set();
 const tmpOrigin = new THREE.Vector3();
 const tmpDir = new THREE.Vector3();
 
@@ -229,10 +243,18 @@ export class NPC {
     const still = this.frozen || !!this.env?.hold?.();
     const targets = still ? null : this.brain ? null : this.path ?? (this.mode === 'route' ? this.def.route : null);
     if (this.brain && !still) moving = this.brain.update(dt);
+    // Stepping aside for someone stuck behind them (askToMakeWay).
+    if (this.makeWay && !still && !this.seated) {
+      this.move(this.makeWay.x * MAKE_WAY_SPEED * dt, this.makeWay.z * MAKE_WAY_SPEED * dt);
+      this.makeWay.time -= dt;
+      if (this.makeWay.time <= 0) this.makeWay = null;
+      moving = true;
+    }
 
     if (targets && !this.talking) {
       if (this.pause > 0) {
         this.pause -= dt;
+        this.resetProgress();
       } else {
         const index = this.path ? this.pathIndex : this.routeIndex;
         const t = targets[index];
@@ -240,25 +262,26 @@ export class NPC {
         const dz = t.z - this.pos.z;
         const dist = Math.hypot(dx, dz);
         if (dist < 0.05) {
+          this.resetProgress();
           this.arrive(targets);
-        } else if (!this.blockedBy(player, dx, dz) && !this.waitingBehind(dx, dz, dt)) {
+        } else if (this.blockedBy(player, dx, dz) || this.waitingBehind(dx, dz, dt)) {
+          // Waiting on purpose isn't being stuck: trackProgress only counts
+          // the time spent trying to walk. (Someone right at the edge of
+          // waiting flips between the two every frame, and still gets
+          // nowhere: that has to count.)
+        } else {
           const step = Math.min(dist, this.speed * dt);
           if (this.cured) {
             // After the outbreak people walk with collision (and open doors),
-            // curving around anyone near their way. Caught on a corner for a
-            // while: skip to the waypoint.
-            const [sx, sz] = this.steerAround(dx / dist, dz / dist, dist);
-            const before = this.pos.clone();
+            // curving around anyone near their way, and stepping round
+            // whatever they're caught on (see trackProgress). Still getting
+            // nowhere after several tries: skip to the waypoint.
+            const [sx, sz] = this.detour ? [this.detour.x, this.detour.z] : this.steerAround(dx / dist, dz / dist, dist);
             this.move(sx * step, sz * step);
-            if (this.pos.distanceTo(before) < step * 0.3) {
-              this.stuckFor += dt;
-              if (this.stuckFor > 1.5) {
-                this.pos.set(t.x, this.pos.y, t.z);
-                this.move(0, 0);
-                this.stuckFor = 0;
-              }
-            } else {
-              this.stuckFor = 0;
+            if (this.trackProgress(dt, dx / dist, dz / dist, this.speed) >= STUCK_TELEPORT) {
+              this.pos.set(t.x, this.pos.y, t.z);
+              this.move(0, 0);
+              this.resetProgress();
             }
           } else {
             this.pos.x += (dx / dist) * step;
@@ -332,6 +355,96 @@ export class NPC {
       this.routeIndex = (this.routeIndex + 1) % targets.length;
       this.pause = 1.5 + Math.random() * 2;
     }
+  }
+
+  // Called each frame they're trying to walk toward (wantX, wantZ) at speed.
+  // Measures how far they actually get (after being shoved around by walls,
+  // doors and other people, which a single blocked step doesn't show), and
+  // starts a detour when they're getting nowhere. Returns how many windows in
+  // a row they've been stuck.
+  trackProgress(dt, wantX, wantZ, speed) {
+    if (this.detour) {
+      this.detour.time -= dt;
+      if (this.detour.time <= 0) this.detour = null;
+    }
+    if (!this.progressFrom) this.progressFrom = this.pos.clone();
+    this.progressTime = (this.progressTime ?? 0) + dt;
+    if (this.progressTime < PROGRESS_WINDOW) return this.stuckWindows ?? 0;
+    // Progress is how far they got the way they want to go: sliding back and
+    // forth along a wall, or being shoved about in a crowd, doesn't count.
+    const along = (this.pos.x - this.progressFrom.x) * wantX + (this.pos.z - this.progressFrom.z) * wantZ;
+    const stuck = along < this.progressTime * speed * PROGRESS_MIN;
+    this.progressFrom.copy(this.pos);
+    this.progressTime = 0;
+    if (!stuck) {
+      this.stuckWindows = 0;
+      return 0;
+    }
+    this.stuckWindows = (this.stuckWindows ?? 0) + 1;
+    if (!this.detour) this.startDetour(wantX, wantZ);
+    if (this.stuckWindows >= 2) this.askToMakeWay(wantX, wantZ);
+    return this.stuckWindows;
+  }
+
+  // Still stuck: whoever's standing right in front (just outside a doorway,
+  // say, with nowhere for us to step round them) moves aside, across our way
+  // toward whichever side has more room, and a little ahead.
+  askToMakeWay(wantX, wantZ) {
+    tmpBox.clear();
+    for (const o of this.env?.people?.() ?? []) {
+      if (o === this || !o.person.root.visible || o.seated || o.frozen || o.talking || Math.abs(o.pos.y - this.pos.y) > 1) continue;
+      const ox = o.pos.x - this.pos.x;
+      const oz = o.pos.z - this.pos.z;
+      const d = Math.hypot(ox, oz);
+      if (d > MAKE_WAY_REACH || d < 1e-4 || (ox * wantX + oz * wantZ) / d < 0.4) continue;
+      let side = ox * -wantZ + oz * wantX >= 0 ? 1 : -1; // the side of our way they're on
+      tmpBox.clear();
+      tmpBox.add(o.collider);
+      const room = (s) => this.collision.raycast(tmpOrigin.set(o.pos.x, o.pos.y + 0.8, o.pos.z), tmpDir.set(-wantZ * s, 0, wantX * s), 2, tmpBox);
+      if (room(-side) > room(side) + 0.3) side = -side;
+      const x = -wantZ * side + wantX * 0.5;
+      const z = wantX * side + wantZ * 0.5;
+      const len = Math.hypot(x, z);
+      o.makeWay = { x: x / len, z: z / len, time: MAKE_WAY_TIME };
+    }
+  }
+
+  // Not walking any more (arrived, waiting, talking): start counting afresh.
+  resetProgress() {
+    this.progressFrom = null;
+    this.progressTime = 0;
+    this.stuckWindows = 0;
+    this.detour = null;
+  }
+
+  // Pick a way round: off to one side of where they want to go, trying small
+  // angles first and alternating which side goes first each time, so someone
+  // stuck twice tries the other way. Room is measured at knee and chest height
+  // against walls, doors, furniture and other people.
+  startDetour(wantX, wantZ) {
+    const base = Math.atan2(wantX, wantZ);
+    this.detourSide = -(this.detourSide ?? 1);
+    tmpBox.clear();
+    tmpBox.add(this.collider);
+    let best = null;
+    for (const a of DETOUR_ANGLES) {
+      for (const side of [this.detourSide, -this.detourSide]) {
+        const yaw = base + a * side;
+        const dir = tmpDir.set(Math.sin(yaw), 0, Math.cos(yaw));
+        let room = Infinity;
+        for (const h of [0.5, 1.2]) {
+          tmpOrigin.set(this.pos.x, this.pos.y + h, this.pos.z);
+          room = Math.min(room, this.collision.raycast(tmpOrigin, dir, DETOUR_CLEAR + 0.5, tmpBox));
+        }
+        if (!best || room > best.room + 0.05) best = { yaw, room };
+        if (room >= DETOUR_CLEAR) {
+          best = { yaw, room };
+          break;
+        }
+      }
+      if (best.room >= DETOUR_CLEAR) break;
+    }
+    this.detour = { x: Math.sin(best.yaw), z: Math.cos(best.yaw), time: DETOUR_TIME };
   }
 
   // Stop rather than walk into the player.

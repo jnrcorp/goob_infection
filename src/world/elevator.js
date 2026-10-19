@@ -8,6 +8,32 @@ const HOLD_OPEN = 4;     // seconds before doors close on their own
 const CAR_HEIGHT = 3;
 const DISPLAY_W = 0.56; // floor display over each landing's doors
 const DISPLAY_H = 0.18;
+// Floor buttons: dim until pressed, then lit amber until the car arrives.
+const BUTTON_OFF = new THREE.Color(0.38, 0.38, 0.36);
+const BUTTON_ON = new THREE.Color(1.7, 1.15, 0.45);
+const LAMP_OFF = new THREE.Color(0.12, 0.1, 0.06);
+const LAMP_ON = new THREE.Color(1.8, 1.3, 0.5);
+
+// A floor button's face: its name, light on dark (tinted by the material).
+function buttonLabel(text) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 80;
+  canvas.height = 64;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#2a2a2a';
+  g.fillRect(0, 0, 80, 64);
+  g.strokeStyle = '#ffffff';
+  g.lineWidth = 4;
+  g.strokeRect(5, 5, 70, 54);
+  g.fillStyle = '#ffffff';
+  g.font = `bold ${text.length > 3 ? 20 : 28}px "Courier New", monospace`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, 40, 34, 70);
+  const map = toTexture(canvas);
+  map.magFilter = THREE.LinearFilter;
+  return map;
+}
 
 // Elevator car that travels between floors, with sliding shaft doors and
 // call buttons on each floor. Phases: closed → opening → open → closing → moving.
@@ -53,9 +79,16 @@ export class Elevator {
     const spacing = 0.13;
     add(new THREE.BoxGeometry(0.03, spacing * n + 0.12, 0.25), materials.get('plastic'), x1 - 0.05, 1.2, z0 + 0.45);
     const name = (i) => def.floorNames?.[i] ?? `${i + 1}F`;
+    // Each button shows its floor; only the one you've pressed (where the car
+    // is headed) lights up (see updateButtons).
+    this.buttonFaces = [];
+    const plastic = materials.get('plastic');
     this.floors.forEach((_, i) => {
       const y = 1.2 + (i - (n - 1) / 2) * spacing;
-      const button = add(new THREE.BoxGeometry(0.03, 0.08, 0.1), materials.get('light'), x1 - 0.075, y, z0 + 0.45);
+      const face = new THREE.MeshBasicMaterial({ map: buttonLabel(name(i)), color: BUTTON_OFF.clone() });
+      this.buttonFaces.push(face);
+      // (Box faces: +x, -x, +y, -y, +z, -z. The label's on -x, facing into the car.)
+      const button = add(new THREE.BoxGeometry(0.03, 0.08, 0.1), [plastic, face, plastic, plastic, plastic, plastic], x1 - 0.075, y, z0 + 0.45);
       interactions.add({
         mesh: button,
         label: () => {
@@ -85,7 +118,10 @@ export class Elevator {
       const bx = def.doorAt + hw + 0.35;
       const button = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.04), materials.get('plastic'));
       button.position.set(bx, fy + 1.2, z - 0.12);
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.02), materials.get('light'));
+      // Lit only while the car's on its way here (see updateButtons).
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.02), new THREE.MeshBasicMaterial({ color: LAMP_OFF.clone() }));
+      this.lamps = this.lamps ?? [];
+      this.lamps.push(lamp.material);
       lamp.position.set(bx, fy + 1.2, z - 0.145);
       scene.add(button, lamp);
       interactions.add({
@@ -288,6 +324,15 @@ export class Elevator {
     this.syncCar();
     this.syncDoors();
     this.updateDisplay();
+    this.updateButtons();
+  }
+
+  // The pressed floor's button (in the car) and call lamp (on that landing)
+  // stay lit until the car gets there; every other button is dark.
+  updateButtons() {
+    const pending = !this.jammed && this.target !== this.current ? this.target : -1;
+    this.buttonFaces.forEach((m, i) => m.color.copy(i === pending ? BUTTON_ON : BUTTON_OFF));
+    this.lamps.forEach((m, i) => m.color.copy(i === pending ? LAMP_ON : LAMP_OFF));
   }
 
   syncCar() {

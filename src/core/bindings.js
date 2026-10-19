@@ -108,6 +108,8 @@ export function withKeys(text) {
     [/\bA\/D: steer\b/g, () => `${k('left')}/${k('right')}: steer`],
     [/\bSpace: handbrake\b/g, () => `${k('jump')}: handbrake`],
     [/\bQ lets go\b/g, () => `${k('letGo')} lets go`],
+    [/\(Q\)/g, () => `(${k('letGo')})`],
+    [/'J'/g, () => `'${k('files')}'`],
   ];
   // Two steps, so one swap's result is never swapped again (left and right
   // mouse traded places, say).

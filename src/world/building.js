@@ -174,6 +174,8 @@ const WING_LOCKED = 'Locked. The wing has no power: the panel beside the door is
 const ISO_LOCKED = 'Locked. Isolation cells open from the wing control room.';
 
 export const DOOR_HEIGHT = 2.2;
+// The front entrance on 1F: automatic glass doors (see autoDoor.js).
+export const FRONT_DOORS = { x: 19, z: 0, y: 0, w: 3.6, label: 'front entrance' };
 
 export const BUILDING = {
   footprint: { x0: 0, z0: 0, x1: 36, z1: 24 },
@@ -318,7 +320,8 @@ export const BUILDING = {
       walls: [
         // Exterior
         wall(0, 0, 24, 0, {
-          openings: [win(16, 2, 1, 2.6), door(19, 'front entrance', { w: 2.2, mat: 'glass' }), win(22.5, 2, 1, 2.6)],
+          // (The front entrance: automatic sliding doors, see FRONT_DOORS.)
+          openings: [win(16, 2, 1, 2.6), gap(FRONT_DOORS.x, FRONT_DOORS.w), win(22.5, 2, 1, 2.6)],
         }),
         wall(24, 0, 36, 0, { h: 7.7 }),
         wall(0, 24, 24, 24),
@@ -330,7 +333,12 @@ export const BUILDING = {
         wall(-7, 16, 0, 16),
         wall(-7, 8, -7, 16),
         // Interior
-        wall(0, 10, 24, 10, { openings: [door(4, 'locker room door'), door(11, 'restroom door'), gap(19, 3.2)] }),
+        wall(0, 10, 24, 10, { openings: [door(4, 'locker room door'), gap(11, 1.4), gap(19, 3.2)] }),
+        // Restrooms: no door, just a privacy wall facing you as you come in;
+        // left round it to the men's room, right to the women's, either side
+        // of a divider down the middle.
+        wall(9.6, 8.8, 12.4, 8.8),
+        wall(11, 0, 11, 8.8),
         wall(8, 0, 8, 10),
         wall(14, 0, 14, 10),
         wall(21, 6, 21, 10, { openings: [door(8, 'mail room door')] }),
@@ -364,7 +372,9 @@ export const BUILDING = {
       ],
       rooms: [
         { id: 'lockers', name: 'Locker Room', rect: { x0: 0, z0: 0, x1: 8, z1: 10 }, floor: 'tile', ceiling: 3 },
-        { id: 'restroom1', name: 'Restroom', rect: { x0: 8, z0: 0, x1: 14, z1: 10 }, floor: 'tile', ceiling: 3 },
+        { id: 'restroom1', name: 'Restrooms', rect: { x0: 8, z0: 8.8, x1: 14, z1: 10 }, floor: 'tile', ceiling: 3 },
+        { id: 'mensRoom', name: "Men's Room", rect: { x0: 8, z0: 0, x1: 11, z1: 8.8 }, floor: 'tile', ceiling: 3 },
+        { id: 'womensRoom', name: "Women's Room", rect: { x0: 11, z0: 0, x1: 14, z1: 8.8 }, floor: 'tile', ceiling: 3 },
         { id: 'lobby', name: 'Lobby', rect: { x0: 14, z0: 0, x1: 24, z1: 10 }, floor: 'linoleum', ceiling: 3, minus: [{ x0: 21, z0: 6, x1: 24, z1: 10 }] },
         { id: 'mail', name: 'Mail Room', rect: { x0: 21, z0: 6, x1: 24, z1: 10 }, floor: 'linoleum', ceiling: 3 },
         { id: 'corridor1', name: 'Corridor', rect: { x0: 0, z0: 10, x1: 24, z1: 13 }, floor: 'linoleum', ceiling: 3 },

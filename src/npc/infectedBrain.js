@@ -225,7 +225,10 @@ export class InfectedBrain {
       // No way through (a shut door they can't open): wait rather than
       // pressing against it. An empty route means they've reached the last
       // waypoint near the target, so go straight for it.
-      if (!this.route) return false;
+      if (!this.route) {
+        npc.resetProgress();
+        return false;
+      }
       if (this.route.length) aim = this.route[0];
     } else {
       this.route = null;
@@ -233,22 +236,22 @@ export class InfectedBrain {
     const dx = aim.x - npc.pos.x;
     const dz = aim.z - npc.pos.z;
     const d = Math.hypot(dx, dz);
-    if (d < 0.05) return false;
+    if (d < 0.05) {
+      npc.resetProgress();
+      return false;
+    }
     const step = Math.min(d, INFECTED.chaseSpeed * dt);
-    const before = npc.pos.clone();
-    npc.move((dx / d) * step, (dz / d) * step);
+    // Caught in a doorway or a crowd: step round it first (NPC.trackProgress).
+    const [mx, mz] = npc.detour ? [npc.detour.x, npc.detour.z] : [dx / d, dz / d];
+    npc.move(mx * step, mz * step);
     npc.turnTowards(Math.atan2(dx, dz), dt);
 
-    // Stuck on a corner: drop the current route and pick a fresh one.
-    if (npc.pos.distanceTo(before) < step * 0.3) {
-      this.stuckFor += dt;
-      if (this.stuckFor > 0.6) {
-        this.route?.shift();
-        this.repath = 0;
-        this.stuckFor = 0;
-      }
-    } else {
-      this.stuckFor = 0;
+    // Still stuck after a couple of tries: drop the current waypoint and
+    // pick a fresh route.
+    if (npc.trackProgress(dt, dx / d, dz / d, INFECTED.chaseSpeed) >= 3) {
+      this.route?.shift();
+      this.repath = 0;
+      npc.resetProgress();
     }
     return true;
   }

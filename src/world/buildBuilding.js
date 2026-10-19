@@ -1,10 +1,13 @@
 import * as THREE from 'three';
-import { BUILDING, DOOR_HEIGHT } from './building.js';
+import { BUILDING, DOOR_HEIGHT, FRONT_DOORS } from './building.js';
 import { StaticBuilder } from './staticBuilder.js';
 import { rectMinus, inRect } from './rects.js';
 import { Door } from './door.js';
 import { Elevator } from './elevator.js';
 import { furnish } from './furnish.js';
+import { createToilets } from './toilets.js';
+import { AutoDoor } from './autoDoor.js';
+import { createFaucets } from './faucets.js';
 import { reportOverlappingFaces } from './debugOverlaps.js';
 
 const WALL_T = 0.2;
@@ -142,6 +145,12 @@ export function buildBuilding(baseCtx) {
   // A lid over the hidden shaft, just under the lawn.
   b.box(7.4, -0.9, 23.9, 10.6, -0.6, 27.1, 'concrete', { collide: false });
   const props = furnish(ctx);
+  for (const stall of props.stallDoors) doors.push(new Door(ctx, stall));
+  const toilets = createToilets(ctx, props.toilets);
+  // The front entrance opens itself for you (and for whoever doorSensors lists).
+  let doorSensors = () => [];
+  doors.push(new AutoDoor(ctx, FRONT_DOORS, { senses: () => doorSensors() }));
+  const faucets = createFaucets(ctx, props.faucets);
   // The glass shower door at home: the west side of the shower, hinged at
   // the south wall, reaching the fixed screen on the north side. It always
   // swings out into the bathroom (-x), never into the shower.
@@ -160,7 +169,10 @@ export function buildBuilding(baseCtx) {
     secretElevator,
     gantryElevator,
     gantryLocked: GANTRY_LOCKED,
+    faucets,
     props,
+    // Who (besides you) sets off the automatic doors: () => [{ pos }].
+    set doorSensors(fn) { doorSensors = fn; },
     lights,
 
     // Put everything back the way it was at the start of the chapter.
@@ -170,6 +182,7 @@ export function buildBuilding(baseCtx) {
       secretElevator.reset();
       gantryElevator.reset();
       gantryElevator.lockedMessage = GANTRY_LOCKED;
+      faucets.reset();
       props.suit.group.visible = true;
       this.setCanisterVisible(true);
     },
@@ -255,6 +268,8 @@ export function buildBuilding(baseCtx) {
       elevator.update(dt, player);
       secretElevator.update(dt, player);
       gantryElevator.update(dt, player);
+      toilets.update(dt);
+      faucets.update(dt);
       props.canister.goob.rotation.y += dt * 0.6;
       lights.update(player.pos);
 
@@ -282,6 +297,24 @@ export function buildBuilding(baseCtx) {
       const room = rooms.find((r) => r.floorIndex === floorIndex && r.rects.some((rect) => inRect(rect, pos.x, pos.z)));
       if (room?.home) return 'Home';
       return room?.outdoor ? 'Outside' : BUILDING.floors[floorIndex].id;
+    },
+
+    // How loud the elevator music is at a point: full in a working car,
+    // fainter through its open doors, nothing further off (or in a car
+    // that's jammed, locked, or out of power).
+    musicLevelAt(pos) {
+      let level = 0;
+      for (const e of [elevator, secretElevator, gantryElevator]) {
+        if (e.jammed || e.locked || Math.abs(pos.y - e.carY) > 1.6) continue;
+        const d = e.def;
+        const dx = Math.max(d.x0 - pos.x, 0, pos.x - d.x1);
+        const dz = Math.max(d.z0 - pos.z, 0, pos.z - d.z1);
+        const out = Math.hypot(dx, dz);
+        if (out === 0) return 1;
+        const open = e.phase !== 'moving' ? e.open[e.current] : 0;
+        level = Math.max(level, open * Math.max(0, 1 - out / 3) * 0.35);
+      }
+      return level;
     },
 
     // The room at a point (null if none).

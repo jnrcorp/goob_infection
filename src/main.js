@@ -6,7 +6,7 @@ import { createMaterials } from './render/materials.js';
 import { CollisionWorld } from './world/collision.js';
 import { Interactions } from './world/interaction.js';
 import { buildBuilding } from './world/buildBuilding.js';
-import { createCast } from './npc/cast.js';
+import { createCast, pushAside } from './npc/cast.js';
 import { Player } from './player/player.js';
 import { Viewmodel } from './player/viewmodel.js';
 import { Vacuum } from './player/vacuum.js';
@@ -19,7 +19,7 @@ import { Chapter1 } from './story/chapter1.js';
 import { Input } from './core/input.js';
 import { ACTIONS, RESERVED, bind, resetBindings, keyName, keyOf } from './core/bindings.js';
 import { DIFFICULTIES, VOLUMES, settings, saveSettings, difficulty } from './core/settings.js';
-import { startAudio, setVolume, setMuted, setListener, setLoops, sfx } from './core/sound.js';
+import { startAudio, setVolume, setMuted, setListener, setLoops, setMusic, sfx } from './core/sound.js';
 import { saveGame, loadGame, clearSave } from './core/save.js';
 import { Hud } from './ui/hud.js';
 import { Dialogue } from './ui/dialogue.js';
@@ -184,6 +184,12 @@ scene.traverse((o) => {
 });
 // Every checkpoint is also the autosave.
 chapter.onCheckpoint = (checkpoint) => saveGame(checkpoint);
+// The automatic front doors open for people walking about (cured, or not
+// infected), and for the infected only where they can open doors (Hard).
+world.doorSensors = () => [...cast.all, ...chapter.ch2.wing.prisoners.map((q) => q.npc)].filter((n) => n.person.root.visible
+  && (n.infected ? difficulty().infectedOpenDoors : n.cured || !!n.path || n.mode === 'route'));
+// The bathroom tap at home is the "brush your teeth" chore while that's still to do.
+world.faucets.get('home-bath').blocked = () => chapter.morning.stage === 'CHORES' && !chapter.morning.done.has('teeth');
 cast.setEnv({
   player,
   nav: new Navigation(goobGraph),
@@ -614,6 +620,8 @@ if (DIFFICULTIES[params.get('difficulty')]) {
 // ?chapter=2 starts chapter 2 (testing).
 chapter.start(params.get('chapter') === '2' ? 2 : 1);
 if (params.has('stage')) chapter.skipTo(params.get('stage'));
+// ?audio: start the sound right away (testing; normally a menu click does).
+if (params.has('audio')) startAudio();
 const at = params.get('at')?.split(',').map(Number);
 if (at?.length >= 3 && at.every(Number.isFinite)) {
   player.rig = null; // (not still lying in bed)
@@ -838,6 +846,7 @@ async function runStartupSimulation() {
   }
   if (params.has('secretto')) world.secretElevator.request(Number(params.get('secretto')));
   if (params.has('gantryto')) world.gantryElevator.request(Number(params.get('gantryto')));
+  if (params.has('elevatorto')) world.elevator.request(Number(params.get('elevatorto')));
   await simulate(Number(params.get('after')) || 0);
   if (params.has('report')) {
     const npc = cast.all.find((n) => n.name === params.get('report'));
@@ -851,6 +860,7 @@ async function runStartupSimulation() {
       byFloor[id] = Math.round(((byFloor[id] ?? 0) + blob.volume) * 10) / 10;
     }
     console.log(`[report] goob volume by area: ${JSON.stringify(byFloor)}`);
+    console.log(`[report] elevator music level ${world.musicLevelAt(player.pos).toFixed(2)}`);
     const outside = {};
     for (const blob of goob.blobs.values()) {
       if (chapter.areaOf(blob.node) !== 'Outside') continue;
@@ -933,6 +943,8 @@ function updateAudio(dt) {
     spray: antidote.spraying ? 1 : 0,
     breath: player.suited ? 1 : 0,
   });
+  // Elevator music, fading in and out as you step in and out of a car.
+  setMusic(world.musicLevelAt(player.pos));
   const stepIndex = Math.floor(player.bob / Math.PI);
   if (stepIndex !== lastStep && player.grounded) sfx.step(player.pos);
   lastStep = stepIndex;
@@ -999,7 +1011,10 @@ function step(dt) {
     hud.toast('Debug: all goob removed', 1.5);
   }
   if (active && debug && input.wasPressed('KeyK')) {
-    const infected = [...cast.all, ...chapter.ch2.targets].filter((n) => n.infected && n.person?.root.visible !== false && n !== chapter.ch2.part2.boss && n !== chapter.ch2.part2.launch.final);
+    // (Not the bosses, and not anyone still locked in an isolation cell.)
+    const wing = chapter.ch2.wing;
+    const lockedIn = (n) => !wing.progress?.released && wing.prisoners.some((q) => q.npc === n);
+    const infected = [...cast.all, ...chapter.ch2.targets].filter((n) => n.infected && n.person?.root.visible !== false && n !== chapter.ch2.part2.boss && n !== chapter.ch2.part2.launch.final && !lockedIn(n));
     for (const npc of infected) chapter.cureNpc(npc);
     hud.toast(infected.length ? `Debug: cured ${infected.length}` : 'Debug: nobody to cure', 1.5);
   }
@@ -1075,6 +1090,8 @@ function step(dt) {
     player.update(dt, input, controlling);
     world.update(worldDt, player);
     cast.update(worldDt, player);
+    // Walking into people shoves them aside (the isolation wing's four too).
+    pushAside([...cast.all, ...chapter.ch2.wing.prisoners.map((q) => q.npc)], player, worldDt);
     goob.update(worldDt, gameTime);
     camera.updateMatrixWorld();
     // No vacuuming or spraying with your hands full of bin.
