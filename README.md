@@ -49,7 +49,9 @@ The day starts at your desk on 2F, where your manager comes over with the delive
 
 WASD move, mouse look, E interact, Shift run, Space jump, Esc pause. With the vacuum: hold the left mouse button to suck up goob; right-click to blast infected coworkers back. Pushing a bin: Q lets go. With the antidote: hold F to spray. J opens the files you've found (also on the pause screen). Every action can be rebound on the Controls screen (title or pause menu); prompts and objectives then name your keys, and the pause screen lists the keys for the chapter you're in (for chapter 2: crouch, knocking out guards, and the car).
 
-The title screen has Continue (the autosave), Difficulty and Volume. Goob spreads at a quarter speed on Easy, 60% on Normal and full speed on Hard (`goobSpread` in `src/core/settings.js`). On Easy and Normal the HUD shows, for B1, 1F, 2F, 3F and outside, how many liters of goob are left (during the cleanup) and how many coworkers are still infected (during the cure). Settings and the autosave are kept in the browser (`localStorage`).
+The title screen has Continue (the autosave), Difficulty and Volume. Goob spreads at a quarter speed on Easy, 60% on Normal and full speed on Hard (`goobSpread` in `src/core/settings.js`). On Normal and Hard, the floor with the most goob also seeps some through the vents onto the floor above or below every 75 s (40 s on Hard), even a floor you've already cleaned (`goobSeep`). On Easy and Normal the HUD shows, for B1, 1F, 2F, 3F and outside, how many liters of goob are left (during the cleanup) and how many coworkers are still infected (during the cure). Settings and the autosave are kept in the browser (`localStorage`).
+
+Chapter 1 extras: Hank, who took the whole splash, is a tough infected (bigger, faster, hits harder, shrugs off blasts sooner and takes three times the antidote). Two vacuum upgrades are hidden for whoever goes looking: an XL tank behind the B1 server racks (70 L) and a turbo nozzle at the back of the 3F records room (stronger, longer suction). Cured coworkers each have their own lines, and many point you to one of the files. When only a few patches of goob, bins or infected are left, the objective names where the nearest one is.
 
 ## Debugging
 
@@ -71,6 +73,7 @@ The title screen has Continue (the autosave), Difficulty and Volume. Goob spread
   - `?debug` starts with the readout on.
   - `?at=x,y,z,yaw,pitch` starts at a position (degrees; yaw 0 = facing south / -z).
   - `?stage=` skips ahead in the story: `TO_LOCKERS`, `TO_FREEZER`, `GET_VACUUM`, `CLEANUP`, `SECURE`, `LOCK_FREEZER`, `GET_ANTIDOTE`, `CURE`, `INVESTIGATE`, `ESCAPE` (the lockdown after you expose Victoria) or `EPILOGUE` (the ending: arrest, coworkers, news and credits), or `INTRO` (at your desk, before the briefing). Everything before that point is set up for you. Skipping ahead doesn't overwrite your autosave.
+  - `?leave=N` leaves only the N furthest infected (with `?stage=CURE`) or patches of goob (with `?stage=CLEANUP`).
   - `?grab=N` starts you pushing biohazard bin N (with `?stage=SECURE`); `?binat=N,x,y,z` places bin N.
   - `?carat=x,z,heading` (with `?stage=C2_DRIVE`) puts you in your car there. `?look=yaw,pitch` turns the view.
   - `?car=2` starts with the working elevator car on 2F (0 = B1, 1 = 1F, 3 = 3F).

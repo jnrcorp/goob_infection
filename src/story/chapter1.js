@@ -3,7 +3,7 @@ import { BUILDING } from '../world/building.js';
 import { createAntidoteProp, createBins, createVacuumRack } from '../goob/bins.js';
 import { VACUUM } from '../player/vacuum.js';
 import { INFECTED } from '../npc/infectedBrain.js';
-import { createDuctTape } from '../world/pickups.js';
+import { createDuctTape, createUpgrades } from '../world/pickups.js';
 import { BinHauler } from './hauling.js';
 import { sfx } from '../core/sound.js';
 import { difficulty } from '../core/settings.js';
@@ -24,14 +24,15 @@ const OBJECTIVES = {
   INTRO: 'Wait at your desk (the gold CHAMP nameplate). Your manager wants a word.',
   INTRO_AWAY: 'Your manager is waiting at your desk (the gold CHAMP nameplate).',
   TO_LOCKERS: 'Suit up in the 1F locker room.',
-  TO_FREEZER: 'Get the goob from the secure freezer in the loading dock.',
-  GET_VACUUM: 'Grab the containment vacuum beside the freezer door.',
-  CLEANUP: 'Vacuum up all the goob. Empty the tank into yellow biohazard bins.',
+  TO_FREEZER: 'Get the goob from the secure freezer, at the back of the 1F loading dock.',
+  GET_VACUUM: 'Grab the containment vacuum on the rack beside the freezer door (1F loading dock).',
+  // left: { count, where } once there's only a little goob left.
+  CLEANUP: (left) => `Vacuum up all the goob on every floor. Empty the tank into yellow biohazard bins.${left ? ` Only ${left.count} ${left.count === 1 ? 'patch' : 'patches'} left. Nearest: ${left.where}.` : ''}`,
   LAST_TANK: 'Empty your tank into a biohazard bin.',
-  SECURE: (loaded) => `Put the biohazard bins in the secure freezer (${loaded}/${BIN_COUNT}): grab one (E), push it in, and let go (Q).`,
-  LOCK_FREEZER: 'Close and lock the secure freezer.',
+  SECURE: (loaded, next) => `Put the biohazard bins in the secure freezer at the back of the 1F loading dock (${loaded}/${BIN_COUNT}): grab one (E), push it in, and let go (Q).${next ? ` Nearest bin: ${next}.` : ''}`,
+  LOCK_FREEZER: 'Close and lock the secure freezer (1F loading dock).',
   GET_ANTIDOTE: 'Get the antidote from the infirmary, next to the elevator on 1F.',
-  CURE: (cured, total) => `Cure everyone: hold F to spray the antidote (${cured}/${total} cured).`,
+  CURE: (cured, total, next) => `Cure everyone: hold F to spray the antidote (${cured}/${total} cured).${next ? ` Nearest still infected: ${next.name}, ${next.where}.` : ''}`,
   INVESTIGATE: (found, next) => `Something's wrong at Goob Co. Find out where goob really comes from: read the files around the building (${Math.min(found, FILES_NEEDED)}/${FILES_NEEDED}).${next ? ` Nearest one you haven't read: ${next}.` : ''} Pressing 'J' shows what you've found.`,
   CONFRONT: 'Confront Victoria, the CEO, in the 3F boardroom.',
   ESCAPE: (seconds) => `LOCKDOWN! Get out of the building with the files before it seals (${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}).`,
@@ -56,7 +57,28 @@ const AREAS = ['3F', '2F', '1F', 'B1', 'Outside'];
 // locked): outside goob starts here. (The launch site and its road beyond the
 // yard's east gate count as Outside too.)
 const REACHABLE_OUTSIDE = new Set(['lot', 'yard']);
+// Hidden vacuum upgrades, for whoever goes looking (see Vacuum.upgrade).
+const UPGRADES = [
+  {
+    kind: 'tank', x: 11.3, y: -4, z: 13.7, label: 'Fit the XL tank (holds 70 L)',
+    toast: 'XL tank fitted: it holds 70 L now. Fewer trips to the bins.', // (behind the B1 server racks)
+  },
+  {
+    kind: 'nozzle', x: 10.4, y: 8, z: 23.2, yaw: 0.4, label: 'Fit the turbo nozzle (stronger suction)',
+    toast: 'Turbo nozzle fitted: stronger suction and a longer reach.', // (back of the 3F records room)
+  },
+];
 const TAPE_REPAIR = 35;          // suit percent per roll of duct tape
+// When there's only this much left to find, the objective says where the
+// nearest one is.
+const FEW_GOOB = 6;              // patches of goob
+const FEW_INFECTED = 4;          // infected coworkers
+const FEW_BINS = 2;              // bins still to load
+// Normal and Hard: goob left on a floor seeps through the vents to the floor
+// above or below (see updateSeep). Only from a floor with at least this much.
+const SEEP_FROM = 8;             // liters
+const SEEP_VOLUME = 1.5;         // liters that come out of the vent
+const SEEP_FLOORS = ['B1', '1F', '2F', '3F'];
 const HOSTILE_STATES = new Set(['GET_VACUUM', 'CLEANUP', 'SECURE', 'LOCK_FREEZER', 'GET_ANTIDOTE', 'CURE', 'ESCAPE', 'C2_CURE', 'C2_ISOLATION', 'C2_DEFEND', 'C2_TRANSMITTERS', 'C2_CLEANUP', 'C2_BLOB', 'C2_EVIDENCE', 'C2_HOSTAGES', 'C2_NIGHTSHIFT', 'C2_ROOF', 'C2_ESCORT', 'C2_CARGO', 'C2_CODE', 'C2_ABORT', 'C2_VALVES', 'C2_GANTRY']);
 // Hard: how close (m) and how long (s) an infected has to stay against a
 // cured coworker to re-infect them.
@@ -132,6 +154,10 @@ export class Chapter1 {
       enabled: () => this.outbreak && !this.busy,
       onTake: (tape) => this.takeTape(tape),
     });
+    this.upgrades = createUpgrades(ctx, UPGRADES, {
+      enabled: () => this.chapter === 1 && this.outbreak && !this.busy,
+      onTake: (item) => this.takeUpgrade(item),
+    });
     this.antidoteProp = createAntidoteProp(ctx, BUILDING.antidote, {
       enabled: () => this.state === 'GET_ANTIDOTE' && !this.busy,
       onUse: () => this.takeAntidote(),
@@ -193,8 +219,9 @@ export class Chapter1 {
 
   objectiveFor(state) {
     const o = OBJECTIVES[state];
-    if (state === 'SECURE') return o(this.hauler.loadedCount);
-    if (state === 'CURE') return o(this.curedCount, this.patients.length);
+    if (state === 'CLEANUP') return o(this.goobLeft());
+    if (state === 'SECURE') return o(this.hauler.loadedCount, this.nearestBin());
+    if (state === 'CURE') return o(this.curedCount, this.patients.length, this.nearestInfected());
     if (state === 'INVESTIGATE') return o(this.filesFound, this.nearestFile()?.file.where);
     if (state === 'ESCAPE') return o(this.escapeTime ?? difficulty().lockdownSeconds);
     return o ?? null;
@@ -228,6 +255,7 @@ export class Chapter1 {
     this.rack.vacuum.visible = true;
     this.antidoteProp.setVisible(true);
     for (const tape of this.tapes) tape.taken = false;
+    for (const u of this.upgrades) { u.taken = false; u.shown(chapter === 1); }
     for (const f of this.files) f.found = false;
     this.outbreak = false;
     this.checkpoint = null;
@@ -315,7 +343,8 @@ export class Chapter1 {
     this.yourCar.update(dt, input, active);
     this.runTimers(dt);
     this.updateFreezerLock();
-    this.updateFileHint(dt);
+    this.updateHints(dt);
+    this.updateSeep(dt);
     this.updateEscape(dt);
     this.ch2.update(dt);
     this.ending.update(dt);
@@ -336,7 +365,7 @@ export class Chapter1 {
       this.hud.setGoob({
         suit: this.player.suit,
         tank: this.vacuum.equipped ? this.vacuum.tank : null,
-        capacity: VACUUM.capacity,
+        capacity: this.vacuum.capacity,
         infinite: this.vacuum.infinite,
         cleaned: this.goob.cleanedPercent,
         breakdown: this.floorBreakdown(),
@@ -459,6 +488,9 @@ export class Chapter1 {
   // starts spreading.
   startOutbreak() {
     for (const npc of this.patients) if (!npc.infected) npc.infect();
+    // Hank took the whole splash: he's a tough one (see TOUGH).
+    this.hank.setTough(true);
+    this.seepIn = difficulty().goobSeep || 0;
     // Goob starts on every floor, most of it on 1F (see OUTBREAK_SEEDS).
     for (const [area, [count, volume]] of Object.entries(OUTBREAK_SEEDS)) {
       const kind = area === 'Outside' ? 'floor' : 'vent';
@@ -522,6 +554,15 @@ export class Chapter1 {
 
   // ---------- Cleanup ----------
 
+  takeUpgrade(item) {
+    sfx.pickup();
+    item.taken = true;
+    item.sync();
+    this.vacuum.upgrade(item.kind);
+    this.hud.toast(`${item.toast} Checkpoint saved.`, 3.5);
+    this.saveCheckpoint();
+  }
+
   equipVacuum() {
     this.rack.vacuum.visible = false;
     this.vacuum.equip(true);
@@ -530,7 +571,7 @@ export class Chapter1 {
   takeVacuum() {
     sfx.pickup();
     this.equipVacuum();
-    this.setState('CLEANUP', OBJECTIVES.CLEANUP);
+    this.setState('CLEANUP', this.objectiveFor('CLEANUP'));
     this.hud.toast('Left mouse: vacuum goob. Right mouse: blast infected away.', 5);
     this.saveCheckpoint();
   }
@@ -761,16 +802,86 @@ export class Chapter1 {
     return best;
   }
 
-  // While investigating, keep the hint pointing at the nearest unread file.
-  updateFileHint(dt) {
-    if (this.state !== 'INVESTIGATE' || this.busy) return;
-    this.fileHintIn = (this.fileHintIn ?? 0) - dt;
-    if (this.fileHintIn > 0) return;
-    this.fileHintIn = 1;
-    const next = this.nearestFile();
-    if (next === this.hintedFile) return;
-    this.hintedFile = next;
-    this.hud.setObjective(this.objectiveFor('INVESTIGATE'));
+  // Keep the objective's "nearest one" hints up to date as you move: the
+  // nearest unread file while investigating, and the nearest goob, bin or
+  // infected coworker once there are only a few left.
+  updateHints(dt) {
+    if (!['INVESTIGATE', 'CLEANUP', 'SECURE', 'CURE'].includes(this.state) || this.busy) return;
+    if (this.state === 'CLEANUP' && this.goob.blobs.size === 0) return; // (LAST_TANK)
+    this.hintIn = (this.hintIn ?? 0) - dt;
+    if (this.hintIn > 0) return;
+    this.hintIn = 1;
+    this.hud.setObjective(this.objectiveFor(this.state));
+  }
+
+  // Score for "nearest": distance, with another floor counting as further.
+  nearness(at) {
+    const p = this.player.pos;
+    return Math.hypot(at.x - p.x, at.z - p.z) + Math.abs(at.y - p.y) * 6;
+  }
+
+  nearestOf(items, posOf) {
+    let best = null;
+    let bestScore = Infinity;
+    for (const item of items) {
+      const score = this.nearness(posOf(item));
+      if (score < bestScore) {
+        bestScore = score;
+        best = item;
+      }
+    }
+    return best;
+  }
+
+  // Only a few patches of goob left: how many, and where the nearest is.
+  goobLeft() {
+    const blobs = [...this.goob.blobs.values()];
+    if (!blobs.length || blobs.length > FEW_GOOB) return null;
+    const blob = this.nearestOf(blobs, (b) => b.node.pos);
+    return { count: blobs.length, where: this.world.locationAt(blob.node.pos) };
+  }
+
+  nearestBin() {
+    const left = this.hauler.bins.filter((b) => !b.loaded);
+    if (!left.length || left.length > FEW_BINS) return null;
+    return this.world.locationAt(this.nearestOf(left, (b) => b.group.position).group.position);
+  }
+
+  nearestInfected() {
+    const infected = this.patients.filter((n) => n.infected && n.person.root.visible);
+    if (!infected.length || infected.length > FEW_INFECTED) return null;
+    const npc = this.nearestOf(infected, (n) => n.pos);
+    return { name: npc.name, where: this.world.locationAt(npc.pos) };
+  }
+
+  // Normal and Hard: every so often, the floor with the most goob on it
+  // (if that's a lot) seeps some through the vents onto the floor above or
+  // below with the least, even one you've already cleaned.
+  updateSeep(dt) {
+    const every = difficulty().goobSeep;
+    if (!every || this.busy || !this.goob.spreading) return;
+    if (this.state !== 'GET_VACUUM' && this.state !== 'CLEANUP') return;
+    this.seepIn = (this.seepIn ?? every) - dt;
+    if (this.seepIn > 0) return;
+    this.seepIn = every;
+    const totals = Object.fromEntries(SEEP_FLOORS.map((a) => [a, 0]));
+    for (const blob of this.goob.blobs.values()) {
+      const area = this.areaOf(blob.node);
+      if (area in totals) totals[area] += blob.volume;
+    }
+    const from = SEEP_FLOORS.reduce((a, b) => (totals[b] > totals[a] ? b : a));
+    if (totals[from] < SEEP_FROM) return;
+    const i = SEEP_FLOORS.indexOf(from);
+    const to = [SEEP_FLOORS[i - 1], SEEP_FLOORS[i + 1]].filter(Boolean).sort((a, b) => totals[a] - totals[b])[0];
+    const vents = this.graph.nodes.filter((n) => n.kind === 'vent' && this.areaOf(n) === to);
+    const empty = vents.filter((n) => !this.goob.blobs.has(n.id));
+    const pool = empty.length ? empty : vents;
+    if (!pool.length) return;
+    const vent = pool[Math.floor(Math.random() * pool.length)];
+    this.goob.spawn(vent, SEEP_VOLUME);
+    sfx.squelch(vent.pos);
+    this.hud.toast(`Goob is seeping through the vents from ${from} to ${to}. Don't leave a floor too long!`, 3.5);
+    if (this.state === 'CLEANUP') this.hud.setObjective(this.objectiveFor('CLEANUP'));
   }
 
   // Enough files read after the cure: time to see Victoria.
@@ -902,7 +1013,7 @@ export class Chapter1 {
   hurtPlayer(npc) {
     if (!this.hostile || this.god) return; // (god: the debug cheat)
     const before = this.player.suit;
-    this.player.suit = Math.max(0, before - INFECTED.damage);
+    this.player.suit = Math.max(0, before - INFECTED.damage * (npc.tough?.damage ?? 1));
     this.player.shakeFor(0.35);
     this.fx.flash('#ff3a2a', 0.45);
     sfx.hurt();
@@ -946,6 +1057,7 @@ export class Chapter1 {
       elevatorJammed: this.world.elevator.jammed,
       npcs: this.cast.all.map((n) => ({ x: n.pos.x, y: n.pos.y, z: n.pos.z, yaw: n.yaw, cured: n.cured })),
       tapes: this.tapes.map((t) => t.taken),
+      upgrades: [...this.vacuum.upgrades],
       files: this.files.map((f) => f.found),
       // Each door: 0 shut, or which way it swung open (1 / -1).
       doors: this.world.doors.map((d) => Math.sign(d.target)),
@@ -964,6 +1076,7 @@ export class Chapter1 {
     if (!c) return false;
     if (c.chapter === 2) {
       this.chapter = 2;
+      for (const u of this.upgrades) u.shown(false);
       this.ch2.restore(c);
       return true;
     }
@@ -982,7 +1095,9 @@ export class Chapter1 {
     this.player.lookTarget = null;
     this.vacuum.reset();
     this.vacuum.equip(c.vacuum.equipped);
-    this.vacuum.tank = c.vacuum.tank;
+    for (const kind of c.upgrades ?? []) this.vacuum.upgrade(kind);
+    for (const u of this.upgrades) { u.taken = this.vacuum.upgrades.has(u.kind); u.shown(true); }
+    this.vacuum.tank = Math.min(c.vacuum.tank, this.vacuum.capacity);
     this.rack.vacuum.visible = !c.vacuum.equipped;
     this.antidote.reset();
     if (c.antidote) this.equipAntidote();
@@ -1025,7 +1140,10 @@ export class Chapter1 {
         npc.brain.reset(2.5);
       }
     });
-    this.tapes.forEach((t, i) => { t.taken = c.tapes[i]; });
+    // (Hank's still the tough one, if he's not cured yet.)
+    if (this.hank.infected) this.hank.setTough(true);
+    this.seepIn = difficulty().goobSeep || 0;
+    this.tapes.forEach((t, i) => { t.taken = !!c.tapes[i]; });
     this.files.forEach((f, i) => { f.found = !!c.files?.[i]; });
     // Saves from when fewer files were needed go back to investigating.
     const state = c.state === 'CONFRONT' && this.filesFound < FILES_NEEDED ? 'INVESTIGATE' : c.state;

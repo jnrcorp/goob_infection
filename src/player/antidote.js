@@ -71,15 +71,16 @@ export class Antidote {
       if (this.collision.raycast(origin, to, dist, this.sightIgnore) < dist) continue;
       // + fade cancels the drop applied above, since they're being sprayed.
       const t = (this.progress.get(npc) ?? 0) + dt * (1 + ANTIDOTE.fade);
-      if (t >= ANTIDOTE.cureTime) {
+      const need = ANTIDOTE.cureTime * (npc.tough?.cure ?? 1); // (a tough one takes longer)
+      if (t >= need) {
         this.progress.delete(npc);
         this.onCure?.(npc);
       } else {
         this.progress.set(npc, t);
-        if (!focus || t > focus.t) focus = { npc, t };
+        if (!focus || t / need > focus.share) focus = { npc, share: t / need };
       }
     }
-    if (focus) this.hud.toast(`Curing ${focus.npc.name}... ${Math.floor((focus.t / ANTIDOTE.cureTime) * 100)}%`, 0.25);
+    if (focus) this.hud.toast(`Curing ${focus.npc.name}... ${Math.floor(focus.share * 100)}%`, 0.25);
 
     // Mist streaming out of the sprayer.
     for (let i = 0; i < 3; i++) {

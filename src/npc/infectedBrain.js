@@ -21,6 +21,18 @@ export const INFECTED = {
   maxAttackers: 2,      // at most this many lunge at once; the rest crowd around
 };
 
+// A tough one (chapter 1: Hank, who took the whole splash): bigger, faster,
+// hits harder, shrugs off a blast sooner and takes more antidote. Each is a
+// multiplier on the usual (see NPC.setTough).
+export const TOUGH = {
+  scale: 1.18,
+  speed: 1.3,     // chasing (2.3 m/s becomes 3.0: you still outrun him walking)
+  damage: 1.8,    // per hit
+  stun: 0.4,      // how long a blast holds him
+  knockback: 0.5,
+  cure: 3,        // seconds of antidote
+};
+
 const EYE = 1.55;
 
 // Behavior of one infected coworker:
@@ -49,8 +61,9 @@ export class InfectedBrain {
   // Vacuum blast from `dir` (horizontal unit vector pointing away from the player).
   stun(dir) {
     this.state = 'stunned';
-    this.timer = INFECTED.stunTime;
-    this.knock.copy(dir).multiplyScalar(INFECTED.knockback);
+    const tough = this.npc.tough;
+    this.timer = INFECTED.stunTime * (tough?.stun ?? 1);
+    this.knock.copy(dir).multiplyScalar(INFECTED.knockback * (tough?.knockback ?? 1));
     this.route = null;
     this.npc.path = null;
   }
@@ -240,7 +253,8 @@ export class InfectedBrain {
       npc.resetProgress();
       return false;
     }
-    const step = Math.min(d, INFECTED.chaseSpeed * dt);
+    const speed = INFECTED.chaseSpeed * (npc.tough?.speed ?? 1);
+    const step = Math.min(d, speed * dt);
     // Caught in a doorway or a crowd: step round it first (NPC.trackProgress).
     const [mx, mz] = npc.detour ? [npc.detour.x, npc.detour.z] : [dx / d, dz / d];
     npc.move(mx * step, mz * step);
@@ -248,7 +262,7 @@ export class InfectedBrain {
 
     // Still stuck after a couple of tries: drop the current waypoint and
     // pick a fresh route.
-    if (npc.trackProgress(dt, dx / d, dz / d, INFECTED.chaseSpeed) >= 3) {
+    if (npc.trackProgress(dt, dx / d, dz / d, speed) >= 3) {
       this.route?.shift();
       this.repath = 0;
       npc.resetProgress();

@@ -12,26 +12,29 @@ export const DIFFICULTIES = {
     reinfect: false,      // infected re-infect cured coworkers they touch (during the cure)
     lockdownSeconds: 300, // the escape at the end: time to get out before the building seals
     goobSpread: 0.25,     // how fast goob grows and spreads (1 = full speed)
+    goobSeep: 0,          // seconds between goob seeping through the vents from the worst floor to the next (0: never)
   },
   normal: {
     label: 'Normal',
-    description: "Goob spreads slowly. Infected coworkers attack, but can't open doors. The HUD shows what's left on each floor.",
+    description: "Goob spreads slowly, and a floor left full of it seeps into the next one. Infected coworkers attack, but can't open doors. The HUD shows what's left on each floor.",
     infectedOpenDoors: false,
     infectedAttack: true,
     floorBreakdown: true,
     reinfect: false,
     lockdownSeconds: 210,
     goobSpread: 0.6,
+    goobSeep: 75,
   },
   hard: {
     label: 'Hard',
-    description: "Goob spreads fast. Infected coworkers attack, shove doors open and re-infect people you've cured, and the HUD won't tell you where anything is.",
+    description: "Goob spreads fast, and seeps through the vents from floor to floor. Infected coworkers attack, shove doors open and re-infect people you've cured, and the HUD won't tell you where anything is.",
     infectedOpenDoors: true,
     infectedAttack: true,
     floorBreakdown: false,
     reinfect: true,
     lockdownSeconds: 150,
     goobSpread: 1,
+    goobSeep: 40,
   },
 };
 

@@ -145,7 +145,7 @@ export class Batch8 {
       if (d < reach && dir.dot(forward) > cone
         && collision.raycastWalls(camera.position, dir, d - this.radius) >= d - this.radius - 0.01) {
         const rate = VACUUM.rate * (this.stunnedFor > 0 ? BLOB.stunnedBonus : 1);
-        const amount = Math.min(rate * dt, vacuum.infinite ? Infinity : VACUUM.capacity - vacuum.tank, this.volume);
+        const amount = Math.min(rate * dt, vacuum.infinite ? Infinity : vacuum.capacity - vacuum.tank, this.volume);
         this.volume -= amount;
         if (!vacuum.infinite) vacuum.tank += amount;
         if (Math.random() < dt * 4) sfx.squelch(this.pos);

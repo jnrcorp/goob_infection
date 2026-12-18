@@ -52,20 +52,131 @@ export const DALE_THANKS = [
   'Now. About that Mars delivery. We are going to need more goob.',
 ];
 
-// What people say once cured (a general pool, plus a few personal ones).
+// What people say once cured (a general pool, plus personal ones). Talk to
+// them again for more: several have seen something that points to one of
+// the files (see lore.js), which matters once you start investigating.
 export const CURED_LINES = {
   default: [
     'Why do I taste pennies? And why is my mouth green?',
     'I had the strangest dream I was a puddle. A happy puddle.',
     'Thanks for the spray. I think. My ears are still ringing.',
   ],
-  Earl: ["You got it all? Every drop? ...I'm not mopping anything today. Or ever."],
-  Hank: ['Last thing I remember is you holding that canister. Remind me never to say "careful" again.'],
-  Priya: ['It hummed at me again. Then everything went green. I am taking the rest of the week off.'],
-  Kevin: ['Wait, did I finish my solitaire game? Did I WIN?'],
-  Deb: ['I made coffee while I was goob. It was the best coffee I have ever made. I cannot remember how.'],
-  Walt: ['In my day, the goob stayed in the freezer. Uphill. Both ways.'],
-  Dale: ['Is it Friday? It feels like a Friday. A goob Friday.'],
+  Dale: [
+    'Is it Friday? It feels like a Friday. A goob Friday.',
+    'HR sent me a memo about "the rotation". I never read it. It’s still on my desk in my office. Please don’t read it either.',
+  ],
+  Priya: [
+    'It hummed at me again. Then everything went green. I am taking the rest of the week off.',
+    'Gary from accounting used to sit by me. He got Employee of the Month and then he just... got transferred. Nobody ever hears from the winners.',
+  ],
+  Tom: [
+    'I looked directly at the goob. I said I wouldn’t. I did.',
+    'Space money. I bet they don’t even pay in space money.',
+  ],
+  Kevin: [
+    'Wait, did I finish my solitaire game? Did I WIN?',
+    'There was goob in the printer rollers. I TOLD everyone.',
+  ],
+  Luis: [
+    'Page one of the handbook: "Respect the goob." I respect it a lot less now.',
+    'Wear the suit. I didn’t wear the suit.',
+  ],
+  Janet: [
+    'Twelve years, and now I know what goob is for. It’s for ruining Tuesdays.',
+    'The furthest I’ve delivered anything is still the break room. Fine by me.',
+  ],
+  Walt: [
+    'In my day, the goob stayed in the freezer. Uphill. Both ways.',
+    'Forty years here. Every Employee of the Month gets "transferred". Not one of them ever wrote me a postcard.',
+  ],
+  Brad: [
+    'We should schedule a meeting about this. A debrief. With slides.',
+    'I don’t remember the meeting. That’s normal, actually.',
+  ],
+  Olu: [
+    'Slide forty-two was just green. Was that me?',
+    'Please tell me the meeting ended while I was goob.',
+  ],
+  Deb: [
+    'I made coffee while I was goob. It was the best coffee I have ever made. I cannot remember how.',
+    'Somebody’s "NOT GOOB" yogurt? Definitely goob. I checked. With my face.',
+  ],
+  Stan: [
+    'Did I get my steps in? Tell me I got my steps in.',
+    'I did laps of 3F once. The records room has a whole cabinet just for Employee of the Month. Why does a plaque need a cabinet?',
+  ],
+  Rhonda: [
+    'Hon, I am never answering that phone again.',
+    'The nurse keeps a visit log on the infirmary counter. Funny how many people get sick after an Employee of the Month party.',
+  ],
+  Mo: [
+    'FRAGILE: GOOB. They finally were. All of them.',
+    'Phil from the mail room won Employee of the Month. Now his mail comes back with a forwarding address stamped in green ink. It’s on my counter in the mail room.',
+  ],
+  Earl: [
+    'You got it all? Every drop? ...I’m not mopping anything today. Or ever.',
+    'Nell stuck a note about Gary on a table in the break room. Gary said goodbye to the vending machine every day. Not that day.',
+  ],
+  Gus: [
+    'The vending machine still has my dollar. I can feel it.',
+    'Was I... was I licking the vending machine? Don’t answer that.',
+  ],
+  Nell: [
+    'Gus was a puddle too. He was still talking about the dollar.',
+    'My friend Denise won Employee of the Month in March. Her phone’s been off since March.',
+  ],
+  Pat: [
+    'Early lunch break turned into a very long lunch break.',
+    'I think I ate my sandwich. I think it was my sandwich.',
+  ],
+  Hank: [
+    'Last thing I remember is you holding that canister. Remind me never to say "careful" again.',
+    'I feel... smaller. Was I bigger? Don’t tell me if I was bigger.',
+  ],
+  Carla: [
+    'The copier makes a noise like a goob. I know that now. Personally.',
+    'There’s a page jammed in the 2F copier. I saw "inputs" and "batch" before I stopped reading. I didn’t stop reading.',
+  ],
+  Victoria: [
+    'What a mess. Somebody will be held accountable. It won’t be me.',
+    'I don’t remember a thing. Neither should you. That was a joke. Mostly.',
+  ],
+  Martin: [
+    'I scheduled the plaque ceremony for Friday. I always schedule the plaques. I never asked why.',
+    'The Employee of the Month criteria are filed in the 3F records room. They are not about performance. I should not have told you that.',
+  ],
+  Rex: [
+    'Q3 goob synergy is down. Way down. Into the vents, mostly.',
+    'Somebody in IT printed an email from the board to Victoria. It’s still on a desk in the B1 server room. Whoever printed it doesn’t work here any more.',
+  ],
+  Lorraine: [
+    'I had concerns about Mars. I now have concerns about everything.',
+    'Victoria wrote a letter she never sent. It’s still on her desk. I saw the first line. I wish I hadn’t.',
+  ],
+  Chip: [
+    'The free coffee was goob. All this time. Free goob.',
+    'Victoria scribbled something on a napkin at the lounge bar and looked straight at me. Then past me. Down. At 2F. At your desk.',
+  ],
+  'Dr. Pell': [
+    'Goob is completely safe. In the vats. Behind glass. I said that. I believed it.',
+    'My lab log is on the bench in the B1 goob lab. Read it. Then please forget I asked you to.',
+  ],
+  Ivo: [
+    'Batch 7 stopped humming. I don’t know if that’s better.',
+    'There’s a clipboard in the vat room. Look at the column marked "input". Then look at the dates.',
+  ],
+  Terry: [
+    'Have you tried turning the goob off and on again? I have. It doesn’t have a switch.',
+    'The badge logs show people going down to B1 at 3 a.m. and never badging out. I printed them, panicked and dropped them on the floor of the 2F IT closet.',
+  ],
+  Sal: [
+    'So much for fresh air.',
+    'I was outside the whole time and it still got me. The goob gets everywhere.',
+  ],
+  Dwayne: [
+    'The truck’s not going anywhere today. Neither am I.',
+    'Rocket’s still waiting. It can wait.',
+  ],
 };
 
 const BOSS_AFTER = [

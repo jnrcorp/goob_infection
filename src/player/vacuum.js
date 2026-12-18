@@ -9,6 +9,9 @@ export const VACUUM = {
   blowRange: 3.8,    // meters
   blowDegrees: 38,   // half-angle of the blast
   blowCooldown: 1.0, // seconds between blasts
+  xlCapacity: 70,    // with the XL tank
+  turbo: 1.6,        // suction with the turbo nozzle
+  turboRange: 1.25,  // ... and reach
 };
 
 const PUFFS = 48;
@@ -29,6 +32,7 @@ export class Vacuum {
     this.cooldown = 0;
     this.nozzleWorld = new THREE.Vector3(); // where sucked-up goob flies to
     this.fullWarned = false;
+    this.clearUpgrades();
 
     this.puffs = [];
     this.puffMesh = new THREE.InstancedMesh(
@@ -45,9 +49,28 @@ export class Vacuum {
 
   reset() {
     this.equip(false);
+    this.clearUpgrades();
     this.tank = 0;
     this.cooldown = 0;
     this.puffs.length = 0;
+  }
+
+  // Hidden upgrades you can find in chapter 1 (see Chapter1's UPGRADES):
+  // 'tank' (an XL tank) and 'nozzle' (a turbo nozzle: stronger and longer).
+  clearUpgrades() {
+    this.upgrades = new Set();
+    this.capacity = VACUUM.capacity;
+    this.rate = VACUUM.rate;
+    this.range = VACUUM.range;
+  }
+
+  upgrade(kind) {
+    this.upgrades.add(kind);
+    if (kind === 'tank') this.capacity = VACUUM.xlCapacity;
+    if (kind === 'nozzle') {
+      this.rate = VACUUM.rate * VACUUM.turbo;
+      this.range = VACUUM.range * VACUUM.turboRange;
+    }
   }
 
   equip(on) {
@@ -56,7 +79,7 @@ export class Vacuum {
   }
 
   get full() {
-    return !this.infinite && this.tank >= VACUUM.capacity - 1e-3;
+    return !this.infinite && this.tank >= this.capacity - 1e-3;
   }
 
   // Empty the tank; returns how much was in it.
@@ -89,15 +112,15 @@ export class Vacuum {
       this.sucking = true;
       this.noisy = 0.5;
       const removed = goob.suck(
-        camera.position, forward, VACUUM.range, Math.cos(THREE.MathUtils.degToRad(VACUUM.coneDegrees)),
-        VACUUM.rate, dt, this.infinite ? Infinity : VACUUM.capacity - this.tank, this.nozzleWorld,
+        camera.position, forward, this.range, Math.cos(THREE.MathUtils.degToRad(VACUUM.coneDegrees)),
+        this.rate, dt, this.infinite ? Infinity : this.capacity - this.tank, this.nozzleWorld,
       );
       // An infinite tank (debug) never fills, so never needs emptying.
-      if (!this.infinite) this.tank = Math.min(VACUUM.capacity, this.tank + removed);
+      if (!this.infinite) this.tank = Math.min(this.capacity, this.tank + removed);
     }
 
     this.viewmodel.updateVacuum(dt, {
-      tankLevel: this.tank / VACUUM.capacity,
+      tankLevel: this.tank / this.capacity,
       sucking: this.sucking,
       bob: player.bob,
       kick: this.cooldown / VACUUM.blowCooldown,

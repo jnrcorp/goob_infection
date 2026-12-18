@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Person } from './person.js';
-import { InfectedBrain, INFECTED } from './infectedBrain.js';
+import { InfectedBrain, INFECTED, TOUGH } from './infectedBrain.js';
 
 const WALK_SPEED = 1.3;
 const TURN_RATE = 6;
@@ -78,6 +78,13 @@ export class NPC {
     this.brain = null;
     this.person.action = null;
     this.person.setInfected(false);
+    this.setTough(false);
+  }
+
+  // A tough infected (see TOUGH): bigger, faster, harder to stop and cure.
+  setTough(on) {
+    this.tough = on ? TOUGH : null;
+    this.person.root.scale.setScalar(on ? TOUGH.scale : 1);
   }
 
   // Shared world info for infected behavior (set once by the cast).
@@ -174,6 +181,7 @@ export class NPC {
     this.mode = 'returning';
     this.cured = true;
     this.brain = null;
+    this.setTough(false);
     this.talkable = true;
     this.speed = WALK_SPEED;
     this.stuckFor = 0;
@@ -310,7 +318,7 @@ export class NPC {
 
     person.pose = moving ? 'walk' : this.seated ? this.mode : 'stand';
     person.talking = this.talking;
-    person.update(dt, this.brain?.state === 'chase' ? INFECTED.chaseSpeed : this.speed);
+    person.update(dt, this.brain?.state === 'chase' ? INFECTED.chaseSpeed * (this.tough?.speed ?? 1) : this.speed);
     this.syncBody();
   }
 

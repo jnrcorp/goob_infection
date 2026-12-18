@@ -725,6 +725,20 @@ if (binAt) chapter.hauler.place(chapter.hauler.bins[binAt[0]], binAt[1], binAt[2
 // ?sim (testing).
 // ?callto=N: send the (working) elevator to floor N at load (0 = B1).
 if (params.has('callto')) world.elevator.request(Number(params.get('callto')));
+// ?leave=N: only N infected left (?stage=CURE) or N patches of goob
+// (?stage=CLEANUP), the furthest ones (testing the "nearest one left" hints).
+if (params.has('leave')) {
+  const n = Number(params.get('leave'));
+  const far = (p) => -Math.hypot(p.x - player.pos.x, p.z - player.pos.z) - Math.abs(p.y - player.pos.y) * 6;
+  if (chapter.state === 'CURE') {
+    const infected = chapter.patients.filter((q) => q.infected).sort((a, b) => far(a.pos) - far(b.pos));
+    for (const q of infected.slice(n)) q.cure([]);
+  }
+  if (chapter.state === 'CLEANUP') {
+    const blobs = [...goob.blobs.values()].sort((a, b) => far(a.node.pos) - far(b.node.pos));
+    for (const b of blobs.slice(n)) goob.blobs.delete(b.node.id);
+  }
+}
 // ?grab=N: start pushing biohazard bin N (with ?stage=SECURE).
 if (params.has('grab') && chapter.state === 'SECURE') chapter.hauler.grab(chapter.hauler.bins[Number(params.get('grab'))]);
 if (params.has('shot')) {
@@ -740,6 +754,12 @@ if (params.has('filecheck')) {
     const ground = collision.groundAt(x, z, y + 0.3, 0.02, 0.6);
     const buried = collision.pointInside(new THREE.Vector3(x, y + 0.02, z));
     console.log(`[report] file ${file.id}: rests on ${ground.toFixed(2)} (placed at ${y}), ${buried ? 'BURIED' : 'clear'}`);
+  }
+  // (And the hidden vacuum upgrades.)
+  for (const u of chapter.upgrades) {
+    const ground = collision.groundAt(u.x, u.z, u.y + 0.3, 0.02, 0.6);
+    const buried = collision.pointInside(new THREE.Vector3(u.x, u.y + 0.1, u.z));
+    console.log(`[report] upgrade ${u.kind}: rests on ${ground.toFixed(2)} (placed at ${u.y}), ${buried ? 'BURIED' : 'clear'} in ${world.locationAt(u)}`);
   }
 }
 if (params.has('goobspots')) {

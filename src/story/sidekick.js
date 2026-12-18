@@ -49,6 +49,8 @@ const HINTS = {
     'Suck it up, then empty the tank into one of the yellow biohazard bins. I’ll keep them off you.',
     'If your suit takes a beating, there’s duct tape lying around. Tape fixes everything.',
     'Right mouse blasts them back. I shove. Between us we’re a very weird team.',
+    'Terry swears there’s an XL tank stashed behind the racks in the B1 server room. Fewer trips to the bins.',
+    'Somebody left a turbo nozzle up in the 3F records room. Way at the back. Executives never vacuum.',
   ],
   SECURE: ['Grab a bin, push it into the freezer, let go. Like a shopping cart full of regret.'],
   LOCK_FREEZER: ['Shut the freezer and lock it. Check nobody’s inside first. Including me.'],
@@ -57,6 +59,7 @@ const HINTS = {
   CURE: [
     'Hold F and spray them. I’ll shove anyone who gets too close.',
     'Start with Kevin. Actually, start with Dale.',
+    'Hank needs a long spray. Blast him first, then hold F and don\u2019t let go.',
   ],
   FINALE: ['Is that everyone? I think that’s everyone.'],
   INVESTIGATE: [
@@ -86,6 +89,7 @@ const SHOVE_LINES = [
   (n) => `Hands off my coworker, ${n}!`,
   (n) => `${n}, we talked about personal space!`,
 ];
+const HANK = 'That\u2019s Hank! He took the whole splash. Blasts barely slow him down, and he\u2019ll need a LOT of antidote.';
 const SUIT_LOW = 'Your suit’s looking rough, Champ. Find some duct tape!';
 const FILE_LINES = [
   'What does it say? ...Oh. Oh no.',
@@ -109,6 +113,7 @@ export class Sidekick {
     this.shoveIn = SHOVE.every;
     this.barkIn = 0;
     this.warnedSuit = false;
+    this.warnedTough = false;
     this.side = 1; // which side of you she walks on (1 right, -1 left)
   }
 
@@ -146,6 +151,7 @@ export class Sidekick {
     this.lostFor = 0;
     this.shoveIn = SHOVE.every;
     this.lastState = null;
+    this.warnedTough = false;
   }
 
   // Back to her desk (a new game, the ending, chapter 2).
@@ -174,6 +180,7 @@ export class Sidekick {
     this.barkIn -= dt;
     this.onStateChange();
     this.watchSuit();
+    this.watchTough();
     if (this.ch1.busy) return;
     this.follow(dt);
     this.guard(dt);
@@ -197,6 +204,17 @@ export class Sidekick {
       this.warnedSuit = true;
       this.say(SUIT_LOW, true);
     }
+  }
+
+  // The first time the tough one (Hank) comes after you.
+  watchTough() {
+    if (this.warnedTough || !this.ch1.hostile) return;
+    const p = this.player.pos;
+    const tough = this.cast.all.find((n) => n.tough && n.infected && n.brain?.state === 'chase'
+      && Math.abs(n.pos.y - p.y) < 1 && Math.hypot(n.pos.x - p.x, n.pos.z - p.z) < 9);
+    if (!tough) return;
+    this.warnedTough = true;
+    this.say(HANK, true);
   }
 
   // A file was read (Chapter1.readFile).
