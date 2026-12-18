@@ -15,7 +15,7 @@ const VICTORIA_ROUTE = [{ x: 19, z: -0.8 }, { x: 20.2, z: -4.5 }, { x: 21.2, z: 
 const GATHER = [
   { name: 'Dale', x: 12.6, z: -4.4 }, { name: 'Priya', x: 11.6, z: -5.6 }, { name: 'Hank', x: 12.3, z: -6.8 },
   { name: 'Nell', x: 13.6, z: -7.5 }, { name: 'Kevin', x: 15, z: -7.6 }, { name: 'Pat', x: 16.3, z: -7.1 },
-  { x: 10.6, z: -6.9 }, { x: 11.4, z: -8.2 }, { x: 14.3, z: -8.9 }, { x: 17.2, z: -8.3 },
+  { name: 'Marcy', x: 10.6, z: -6.9 }, { x: 11.4, z: -8.2 }, { x: 14.3, z: -8.9 }, { x: 17.2, z: -8.3 },
 ];
 
 const ARREST = [
@@ -29,6 +29,7 @@ const COWORKERS = [
   { speaker: 'Hank', text: 'I had goob on my sandwich this morning. I’m never eating again.' },
   { speaker: 'Nell', text: 'Denise, Phil, Rosa, Ken… At least their families will finally know.' },
   { speaker: 'Kevin', text: 'So… are we still getting paid this week?' },
+  { speaker: 'Marcy', text: 'Told you. Emotional support coworker. Best one in the building. Same desk on Monday?' },
   { speaker: 'Dale', text: 'Go home, Champ. Take tomorrow off. Take the whole week. That’s an order. Probably my last one.' },
 ];
 const NEWS = [

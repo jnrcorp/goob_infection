@@ -25,6 +25,8 @@ const EYE_WHITE = 0xf2f0ea;
 const PUPIL = 0x2a1c14;
 const LIPS = 0x8a4a48;
 const GLASSES = 0x1a1a1a;
+const SUIT = 0xdebe28;   // hazmat yellow (like the suits in the locker room)
+const VISOR = 0x14201e;
 
 const HAIR_STYLES = ['short', 'bob', 'ponytail', 'long', 'curly', 'buzz'];
 
@@ -249,6 +251,18 @@ export class Person {
     this.body.add(this.drips);
     this.infected = false;
 
+    // Hazmat suit (see setSuited): the shirt and trousers turn suit yellow,
+    // and a hood with a dark visor goes over the head (hiding the hair).
+    this.clothes = { [cloth.uuid]: cloth, [trousers.uuid]: trousers };
+    this.hood = new THREE.Group();
+    const hood = new Parts();
+    hood.add(sphere(0.17, 0.95, 1.1, 1.05, [20, 16]), mat(SUIT), 0, 0.14, -0.01);
+    hood.add(new RoundedBoxGeometry(0.2, 0.12, 0.05, 2, 0.02), mat(VISOR), 0, 0.15, 0.162);
+    hood.build(this.hood);
+    this.hood.visible = false;
+    this.head.add(this.hood);
+    this.suited = false;
+
     this.meshes = [];
     this.root.traverse((o) => { if (o.isMesh) this.meshes.push(o); });
     this.root.add(blobShadow(1.1)); // after collecting meshes: not part of "Talk to"
@@ -346,6 +360,22 @@ export class Person {
         top();
         back(0, 0.6);
     }
+  }
+
+  setSuited(on) {
+    if (on === this.suited) return;
+    this.suited = on;
+    this.hood.visible = on;
+    this.body.traverse((o) => {
+      if (!o.isMesh) return;
+      if (on && this.clothes[o.material.uuid]) {
+        o.userData.clothes = o.material;
+        o.material = mat(SUIT);
+      } else if (!on && o.userData.clothes) {
+        o.material = o.userData.clothes;
+        o.userData.clothes = null;
+      }
+    });
   }
 
   setInfected(on) {

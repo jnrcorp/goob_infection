@@ -33,7 +33,7 @@ export class DrivableCar {
     this.speed = 0;
     this.steer = 0;
     this.driver = null;
-    this.onUse = null;          // what E on the car does (set by the morning)
+    this.onUse = null;          // what E on the car does (set by YourCar)
     this.label = () => 'Get in your car';
 
     this.group = new THREE.Group();

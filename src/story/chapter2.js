@@ -9,12 +9,13 @@ import { Lockdown, LOCKDOWN_STATES } from './lockdown.js';
 import { sfx } from '../core/sound.js';
 
 // Chapter 2: The True Facility.
-// A week after the office was shut down, Dr. Pell slips a letter under your
-// door: the rotation never stopped. Under Goob Co. HQ, below a floor that
+// A week after the office was shut down, you go back after dark to clear out
+// your desk, and find a letter from Dr. Pell waiting on it: the rotation never
+// stopped. Under Goob Co. HQ, below a floor that
 // isn't on any plan, the next "Employees of the Month" are being held.
 //
 // Stages (Chapter1.state):
-//   C2_HOME       at home at night, then the drive (story/morning.js, mode 2)
+//   C2_LETTER     at your desk at night: read the letter left on it
 //   C2_INFILTRATE get into the closed HQ, down to B1, through the hidden elevator
 //   C2_KEYCARD    sneak past security to the keycard in the security office
 //   C2_CONTROL    get into the control room and open the cells
@@ -63,7 +64,8 @@ const GUARDS = [
   { name: 'Guard Okoro', look: { skin: 0x8d5524, hair: 0x111111 }, route: [{ x: 16, z: 16.2, wait: 2 }, { x: 34.5, z: 16.2, wait: 3 }, { x: 34.5, z: 16, wait: 1 }, { x: 16, z: 16 }] },
 ];
 const OBJECTIVES = {
-  C2_INFILTRATE: `Get into HQ and down to the B1 basement. Find the hidden elevator in the north wall (code ${CODE}).`,
+  C2_LETTER: 'Someone has left an envelope on your desk. Read it.',
+  C2_INFILTRATE: `Get down to the B1 basement. Find the hidden elevator in the north wall (code ${CODE}).`,
   C2_RIDE: 'Take the hidden elevator down.',
   C2_KEYCARD: 'Find a security keycard (try the security office). Stay out of the flashlights: C to crouch, right mouse to knock a guard out.',
   C2_CONTROL: 'Get into the control room (east end of the corridor) and open the holding cells.',
@@ -80,6 +82,25 @@ const FREED_LINES = {
   Luis: ['Is it Friday? They said Friday was the launch.'],
 };
 
+export const LETTER = {
+  title: 'Letter on your desk',
+  kind: 'note',
+  body: `Champ,
+
+It's Dr. Pell. Yes, I'm alive. No, I can't say where I've been.
+
+You shut down the office. You didn't shut down the rotation. There's a floor under Goob Co. that isn't on any plan. B3. The next five "Employees of the Month" are down there right now, waiting to be transferred.
+
+In the B1 basement, the north wall, past the server room: an elevator nobody uses. Code 4-2-7-9.
+
+Bring the vacuum. Bring the spray. Stay out of the flashlights.
+
+Burn this letter. (Don't actually. You'll need the code.)
+
+- P.`,
+};
+const PLAYER_SEAT = 8; // your desk (see cast.js)
+
 // Debug skips: what's already done at the start of each launch site stage.
 function launchSkip(state) {
   const i = LAUNCH_STATES.indexOf(state);
@@ -95,8 +116,9 @@ function launchSkip(state) {
 }
 
 export class Chapter2 {
-  constructor({ ch1, ctx, world, player, cast, hud, dialogue, fx, goob, graph, sightIgnore, morning }) {
-    Object.assign(this, { ch1, world, player, cast, hud, dialogue, fx, goob, graph, sightIgnore, morning });
+  constructor({ ch1, ctx, world, player, cast, hud, dialogue, fx, goob, graph, sightIgnore, yourCar }) {
+    Object.assign(this, { ch1, world, player, cast, hud, dialogue, fx, goob, graph, sightIgnore, yourCar });
+    this.letterRead = false;
     const { scene, interactions, materials } = ctx;
     this.scene = scene;
     this.collision = ctx.collision;
@@ -154,6 +176,33 @@ export class Chapter2 {
       use: () => this.releaseCells(),
     });
 
+    // Dr. Pell's envelope, on your desk by the keyboard. (A bigger invisible
+    // box to aim at: the envelope is paper-thin.)
+    const seat = world.props.desks[PLAYER_SEAT];
+    const envelope = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.006, 0.16), materials.get('fridge'));
+    envelope.rotation.y = 0.35;
+    const aim = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.1, 0.32), new THREE.MeshBasicMaterial({ visible: false }));
+    this.letterProp = new THREE.Group();
+    this.letterProp.add(envelope, aim);
+    const yaw = (seat.rot & 3) * (Math.PI / 2);
+    // (Desk-local: a little toward your chair and right of center.)
+    const lx = 0.15;
+    const lz = 0.12;
+    this.letterProp.position.set(
+      seat.deskX + lx * Math.cos(yaw) + lz * Math.sin(yaw),
+      seat.y + 0.763,
+      seat.deskZ - lx * Math.sin(yaw) + lz * Math.cos(yaw),
+    );
+    this.letterProp.rotation.y = yaw;
+    this.letterProp.visible = false;
+    scene.add(this.letterProp);
+    interactions.add({
+      mesh: [envelope, aim],
+      label: 'Read the letter',
+      enabled: () => this.active && this.ch1.state === 'C2_LETTER' && !this.ch1.busy && this.letterProp.visible,
+      use: () => this.readLetter(),
+    });
+
     // Police tape across the front doors (the building's shut down).
     const tape = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.12), new THREE.MeshBasicMaterial({ color: 0xffd23a, side: THREE.DoubleSide }));
     const tape2 = tape.clone();
@@ -169,7 +218,7 @@ export class Chapter2 {
     // The hidden elevator: its keypad takes the code from the letter.
     const secret = world.secretElevator;
     secret.tryUnlock = () => {
-      if (!this.active || !this.morning.done.has('letter')) return false;
+      if (!this.active || !this.letterRead) return false;
       secret.lockedMessage = null;
       sfx.ui();
       this.hud.toast(`You punch in ${CODE}. Something heavy unlocks behind the wall.`, 3);
@@ -210,9 +259,10 @@ export class Chapter2 {
     this.tape.visible = true;
     this.world.secretElevator.lockedMessage = 'RESTRICTED. A keypad glows beside the doors: ENTER CODE.';
     this.setupFacility();
-    this.ch1.setState('C2_HOME', null, false);
-    this.morning.onDone = () => this.arrived();
-    this.morning.start(2);
+    this.letterRead = false;
+    this.letterProp.visible = true;
+    this.ch1.setState('C2_LETTER', OBJECTIVES.C2_LETTER);
+    this.hud.toast('A week later. You came back after dark to clear out your desk.', 3.5);
   }
 
   // Chapter 1: none of this is here.
@@ -336,7 +386,26 @@ export class Chapter2 {
     p.spot = null;
   }
 
-  // Parked at HQ and down in B1: suit up and find the elevator.
+  // Dr. Pell's letter, on your desk (chapter 2's opening): read it, then
+  // suit up and head down to B1.
+  async readLetter() {
+    const ch1 = this.ch1;
+    const token = ch1.token;
+    ch1.busy = true;
+    sfx.rustle();
+    await ch1.reader.open(LETTER);
+    if (token !== ch1.token) return;
+    this.letterRead = true;
+    this.letterProp.visible = false;
+    await this.fx.fade(1, 0.5);
+    if (token !== ch1.token) return;
+    this.arrived();
+    await this.fx.fade(0, 0.6);
+    ch1.busy = false;
+    this.hud.toast('Your old hazard gear was still in the bottom drawer. Suit, vacuum, antidote.', 3);
+  }
+
+  // Letter read: suit up and find the elevator.
   arrived() {
     this.ch1.putOnSuit();
     this.ch1.equipVacuum();
@@ -513,9 +582,9 @@ export class Chapter2 {
     this.ch1.dialogue.close();
     this.world.setNight(true, this.scene);
     this.tape.visible = true;
-    this.morning.finish();
-    this.morning.done.add('letter');
-    this.morning.onDone = () => this.arrived();
+    this.ch1.yourCar.park();
+    this.letterRead = true;
+    this.letterProp.visible = false;
     this.ch1.putOnSuit();
     this.ch1.equipVacuum();
     this.ch1.equipAntidote();
@@ -582,10 +651,11 @@ export class Chapter2 {
   // Debug: jump to a stage (?stage=C2_...).
   skipTo(state) {
     this.ch1.start(2);
-    this.morning.finish();
+    this.hud.toast('', 0); // (not the opening's "A week later")
+    this.letterRead = true;
+    this.letterProp.visible = false;
     if (state === 'C2_AFTER') {
       // Straight to the post-credits part ("You're not done.").
-      this.morning.done.add('letter');
       this.after.start();
       return;
     }
@@ -620,12 +690,11 @@ export class Chapter2 {
       C2_GANTRY: { x: 111.5, y: 0, z: -2, yaw: Math.PI },
       C2_FINAL: { x: 111.5, y: 12, z: -2.5, yaw: -Math.PI / 2 },
     };
-    this.morning.done.add('letter');
     this.restore({
       chapter: 2,
-      state: state === 'C2_HOME' ? 'C2_INFILTRATE' : state,
+      state: state === 'C2_HOME' || state === 'C2_LETTER' ? 'C2_INFILTRATE' : state,
       player: spots[state] ?? spots.C2_INFILTRATE,
-      secretUnlocked: state !== 'C2_INFILTRATE' && state !== 'C2_HOME',
+      secretUnlocked: !['C2_INFILTRATE', 'C2_HOME', 'C2_LETTER'].includes(state),
       lockdown: { done: PART2_STATES.includes(state), noteRead: ['C2_KIM', 'C2_DEFEND'].includes(state) },
       secretFloor: ['C2_KEYCARD', 'C2_CONTROL', 'C2_CURE', ...WING_STATES, 'C2_LEAVE'].includes(state) ? 0 : 1,
       wing: WING_STATES.includes(state) || state === 'C2_LEAVE'

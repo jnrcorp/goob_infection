@@ -285,7 +285,7 @@ export class Launch {
   }
 
   get car() {
-    return this.ch2.morning.car;
+    return this.ch2.yourCar.car;
   }
 
   get allDigits() {
@@ -374,7 +374,7 @@ export class Launch {
       npc.brain.reset(2);
     });
     // Your car: where you left it on the road (or in the HQ lot, for the drive).
-    this.ch2.morning.carStory = { label: 'Get in and drive', use: () => this.useCar() };
+    this.ch2.yourCar.carStory = { label: 'Get in and drive', use: () => this.useCar() };
     this.screenText = null;
     this.updateScreen();
   }
@@ -383,7 +383,7 @@ export class Launch {
     this.active = false;
     for (const g of this.guards) g.setVisible(false);
     this.final.stop();
-    if (this.ch2.morning.carStory) this.ch2.morning.carStory = null;
+    if (this.ch2.yourCar.carStory) this.ch2.yourCar.carStory = null;
     const world = this.world;
     for (const [label, locked] of [
       ['east gate', 'Chained shut. A sign: GOOB CO. LAUNCH SITE. AUTHORIZED VEHICLES ONLY.'],

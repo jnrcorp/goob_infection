@@ -192,8 +192,6 @@ world.doorSensors = () => [...cast.all, ...chapter.ch2.wing.prisoners.map((q) =>
 for (const e of [world.elevator, world.secretElevator, world.gantryElevator]) {
   e.riders = () => [...cast.all, ...chapter.ch2.wing.prisoners.map((q) => q.npc)].filter((n) => n.person.root.visible);
 }
-// The bathroom tap at home is the "brush your teeth" chore while that's still to do.
-world.faucets.get('home-bath').blocked = () => chapter.morning.stage === 'CHORES' && !chapter.morning.done.has('teeth');
 cast.setEnv({
   player,
   nav: new Navigation(goobGraph),
@@ -307,7 +305,7 @@ const CHAPTER2_STAGES = [
 ];
 // In-between states count as the stage they belong to.
 const CHAPTER2_ALIASES = {
-  C2_HOME: 'C2_INFILTRATE', C2_RIDE: 'C2_INFILTRATE', C2_END: 'C2_LEAVE', C2_OVERRIDE: 'C2_AFTER', C2_COPS: 'C2_AFTER',
+  C2_LETTER: 'C2_INFILTRATE', C2_RIDE: 'C2_INFILTRATE', C2_END: 'C2_LEAVE', C2_OVERRIDE: 'C2_AFTER', C2_COPS: 'C2_AFTER',
   C2_MESSAGE: 'C2_FIND', C2_RADIO: 'C2_ESCORT',
 };
 function chapter2Stage(state, step) {
@@ -598,7 +596,7 @@ window.addEventListener('keydown', (e) => {
 // Backquote (`) toggles the readout. While it's on: N toggles noclip,
 // V cycles the graphics preset (for comparing), G removes all goob,
 // K cures everyone (during the cure objective), L marks every file as found,
-// M skips the morning (at home and the drive), H lands a hit on the chapter 2 boss, P saves a checkpoint now (autosave), I toggles an infinite vacuum tank, R (while pushing a bin) sends it to the freezer.
+// H lands a hit on the chapter 2 boss, P saves a checkpoint now (autosave), I toggles an infinite vacuum tank, R (while pushing a bin) sends it to the freezer.
 // URL options:
 //   ?debug          start with the readout on
 //   ?shot           skip the title screen (for screenshots)
@@ -628,40 +626,16 @@ if (params.has('stage')) chapter.skipTo(params.get('stage'));
 if (params.has('audio')) startAudio();
 const at = params.get('at')?.split(',').map(Number);
 if (at?.length >= 3 && at.every(Number.isFinite)) {
-  player.rig = null; // (not still lying in bed)
   player.spawn({ x: at[0], y: at[1], z: at[2], yaw: THREE.MathUtils.degToRad(at[3] ?? 0) });
   player.pitch = THREE.MathUtils.degToRad(at[4] ?? 0);
   player.updateCamera();
 }
-// ?morning=chores: up and about, alarm off, chores to do (testing; stays
-// wherever ?at= put you).
-if (params.get('morning') === 'chores' && chapter.morning.active) {
-  player.rig = null;
-  chapter.morning.stage = 'CHORES';
-  hud.setObjective(chapter.morning.choresObjective());
-}
-// ?morning=drive: skip the chores, standing by your car (testing).
-if (params.get('morning') === 'drive' && chapter.morning.active) chapter.morning.readyToDrive();
-// ?morning=arrive: parked at work, about to head inside (testing).
-if (params.get('morning') === 'arrive' && chapter.morning.active) {
-  chapter.morning.readyToDrive();
-  chapter.morning.car.place(13.6, -5.5, Math.PI);
-  chapter.morning.useCar();
-  chapter.morning.arrive();
-}
-// ?morning=office: arrived and just walked up to 2F (testing the hand-off to
-// the workday).
-if (params.get('morning') === 'office' && chapter.morning.active) {
-  chapter.morning.finish();
-  chapter.morning.stage = 'ARRIVE';
-  player.spawn(world.spawn);
-}
 // ?carat=x,z,headingDegrees: put your car there, with you in it (testing
-// the drive; use with ?morning=drive, or ?stage=C2_DRIVE).
+// the drive to the launch site; use with ?stage=C2_DRIVE).
 const carAt = params.get('carat')?.split(',').map(Number);
-if (carAt && (chapter.morning.stage === 'DRIVE' || chapter.state === 'C2_DRIVE')) {
-  chapter.morning.car.place(carAt[0], carAt[1], THREE.MathUtils.degToRad(carAt[2] ?? 0));
-  chapter.morning.car.onUse();
+if (carAt && chapter.state === 'C2_DRIVE') {
+  chapter.yourCar.car.place(carAt[0], carAt[1], THREE.MathUtils.degToRad(carAt[2] ?? 0));
+  chapter.yourCar.car.onUse();
 }
 // ?look=yawDegrees,pitchDegrees: turn the view (testing; works in bed too).
 const look = params.get('look')?.split(',').map(Number);
@@ -917,7 +891,7 @@ async function runStartupSimulation() {
     const wing = chapter.ch2.wing;
     if (wing.active) console.log(`[report] wing: ${JSON.stringify(wing.snapshot())}; cameras ${wing.cameras.map((c) => `${c.on ? 'on' : 'off'}:${c.suspicion.toFixed(2)}`).join(' ')}; ${wing.prisoners.map((q) => `${q.name}${q.npc.infected ? ' INFECTED' : q.freed ? ' freed' : ''}@${q.npc.pos.x.toFixed(1)},${q.npc.pos.z.toFixed(1)}`).join(' ')}; in lobby ${chapter.ch2.inLobby}/${chapter.ch2.everyone.length}`);
     const launch = chapter.ch2.part2.launch;
-    if (launch.active) console.log(`[report] launch: pods ${launch.pods.map((q) => `${q.name}:${q.state}@${chapter.ch2.cast.all.find((n) => n.name === q.name)?.pos.x.toFixed(1)},${chapter.ch2.cast.all.find((n) => n.name === q.name)?.pos.z.toFixed(1)}`).join(' ')}; code ${launch.digitsText}; final ${launch.final.active ? `armor ${launch.final.armor}, T-${launch.liftoff?.toFixed(0)}` : 'off'}; car ${chapter.morning.car.pos.x.toFixed(1)},${chapter.morning.car.pos.z.toFixed(1)}`);
+    if (launch.active) console.log(`[report] launch: pods ${launch.pods.map((q) => `${q.name}:${q.state}@${chapter.ch2.cast.all.find((n) => n.name === q.name)?.pos.x.toFixed(1)},${chapter.ch2.cast.all.find((n) => n.name === q.name)?.pos.z.toFixed(1)}`).join(' ')}; code ${launch.digitsText}; final ${launch.final.active ? `armor ${launch.final.armor}, T-${launch.liftoff?.toFixed(0)}` : 'off'}; car ${chapter.yourCar.car.pos.x.toFixed(1)},${chapter.yourCar.car.pos.z.toFixed(1)}`);
     console.log(`[report] stage ${chapter.state}; files ${chapter.filesFound}/${chapter.files.length}; reading ${reader.active}; dialogue ${dialogue.active}; screen ${state}`);
     if (npc?.path) console.log(`[report] ${npc.name} path ${npc.pathIndex}/${npc.path.length} next ${JSON.stringify(npc.path[npc.pathIndex])} frozen ${npc.frozen} waitingFor ${npc.yieldingTo?.name ?? '-'} stuck ${npc.stuckFor?.toFixed(1)}`);
     if (npc) console.log(`[report] ${npc.name} at ${npc.pos.x.toFixed(1)}, ${npc.pos.y.toFixed(1)}, ${npc.pos.z.toFixed(1)} (${npc.brain?.state ?? npc.mode})`);
@@ -961,9 +935,8 @@ runStartupSimulation().then(() => {
 function updateAudio(dt) {
   setListener(camera.position.x, camera.position.y, camera.position.z, player.yaw);
   setLoops({
-    // (No office hum at home or on the road.)
-    hum: chapter.morning.active && chapter.morning.stage !== 'ARRIVE' ? 0 : chapter.outbreak ? 0.6 : 1,
-    engine: chapter.morning.car.driver ? 1 : 0,
+    hum: chapter.outbreak ? 0.6 : 1,
+    engine: chapter.yourCar.car.driver ? 1 : 0,
     vacuum: vacuum.sucking ? 1 : 0,
     spray: antidote.spraying ? 1 : 0,
     breath: player.suited ? 1 : 0,
@@ -1069,10 +1042,6 @@ function step(dt) {
     if (vacuum.infinite) vacuum.empty();
     hud.toast(vacuum.infinite ? 'Debug: infinite vacuum tank' : 'Debug: normal vacuum tank', 1.5);
   }
-  if (active && debug && input.wasPressed('KeyM') && chapter.state === 'MORNING') {
-    chapter.skipTo('INTRO');
-    hud.toast('Debug: skipped the morning', 1.5);
-  }
   if (active && debug && input.wasPressed('KeyH')) {
     const p2 = chapter.ch2.part2;
     if (p2.boss.active) {
@@ -1121,7 +1090,7 @@ function step(dt) {
     camera.updateMatrixWorld();
     // No vacuuming or spraying with your hands full of bin.
     // (Or on the steering wheel: the vacuum's put away while you drive.)
-    const driving = !!chapter.morning.car.driver;
+    const driving = !!chapter.yourCar.car.driver;
     const handsFree = controlling && !chapter.hauler.carrying && !driving;
     viewmodel.scene.visible = !driving;
     // (The blast also knocks out chapter 2's guards.)

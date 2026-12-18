@@ -9,12 +9,13 @@ import { sfx } from '../core/sound.js';
 import { difficulty } from '../core/settings.js';
 import { FILES, FILES_NEEDED, FLYERS, CONFRONTATION, ENDING } from './lore.js';
 import { createFiles, createFlyers } from '../world/loreProps.js';
-import { Morning } from './morning.js';
+import { YourCar } from './yourCar.js';
 import { Finale } from './finale.js';
 import { Chapter2 } from './chapter2.js';
+import { Sidekick } from './sidekick.js';
 
 // Chapter 1 story flow:
-// MORNING (at home, then the drive; see morning.js) → INTRO → BRIEFING → TO_LOCKERS → TO_FREEZER → SPILL → GET_VACUUM → CLEANUP
+// INTRO (at your desk) → BRIEFING → TO_LOCKERS → TO_FREEZER → SPILL → GET_VACUUM → CLEANUP
 // → SECURE (wheel the bins into the freezer) → LOCK_FREEZER → DALE_CALL
 // → GET_ANTIDOTE → CURE → FINALE
 
@@ -84,8 +85,7 @@ export class Chapter1 {
     Object.assign(this, { world, player, cast, hud, dialogue, reader, fx, goob, graph, vacuum, antidote, spill, onEnd, onBreach });
     this.outbreak = false;
     this.chapter = 1;
-    this.morning = new Morning({ ctx, world, player, hud, fx, collision: ctx.collision, reader });
-    this.morning.onDone = () => this.beginIntro();
+    this.yourCar = new YourCar({ ctx, hud });
     this.contact = new Map(); // cured coworker -> seconds an infected has been against them
     this.checkpoint = null;
     this.token = 0;
@@ -96,6 +96,8 @@ export class Chapter1 {
     this.freezerDoor = world.doorByLabel('freezer door');
     this.managerDoor = world.doorByLabel("manager's door");
     this.hank = cast.all.find((n) => n.name === 'Hank');
+    // Marcy comes along (see sidekick.js).
+    this.sidekick = new Sidekick({ ch1: this, cast, player, hud, dialogue, collision: ctx.collision });
 
     interactions.add({
       mesh: world.props.suit.meshes,
@@ -152,7 +154,7 @@ export class Chapter1 {
     // Chapter 2 runs on the same world, cast and systems (see chapter2.js).
     this.collisionRef = ctx.collision;
     this.ch2 = new Chapter2({
-      ch1: this, ctx, world, player, cast, hud, dialogue, fx, goob, graph, sightIgnore, morning: this.morning,
+      ch1: this, ctx, world, player, cast, hud, dialogue, fx, goob, graph, sightIgnore, yourCar: this.yourCar,
     });
     this.alarmEl = document.getElementById('alarm');
     for (const npc of cast.all) npc.onTalk = (n) => this.talkTo(n);
@@ -165,7 +167,7 @@ export class Chapter1 {
 
   // True while the player shouldn't be able to move or interact.
   get inputLocked() {
-    return this.busy || this.morning.busy || this.dialogue.active || this.reader.active;
+    return this.busy || this.dialogue.active || this.reader.active;
   }
 
   // Game speed (slow motion during the spill).
@@ -173,14 +175,26 @@ export class Chapter1 {
     return this.spill.running ? this.spill.timeScale : 1;
   }
 
+  // Everyone the outbreak gets (and the antidote has to cure): the whole
+  // office except Marcy, who's in a suit with you.
+  get patients() {
+    return this.cast.all.filter((n) => !this.sidekick.is(n));
+  }
+
   get curedCount() {
-    return this.cast.all.filter((n) => n.cured).length;
+    return this.patients.filter((n) => n.cured).length;
+  }
+
+  // Inside the secure freezer?
+  inFreezer(p) {
+    const a = FREEZER_AREA;
+    return p.x > a.x0 && p.x < a.x1 && p.z > a.z0 && p.z < a.z1 && p.y > -1 && p.y < 3;
   }
 
   objectiveFor(state) {
     const o = OBJECTIVES[state];
     if (state === 'SECURE') return o(this.hauler.loadedCount);
-    if (state === 'CURE') return o(this.curedCount, this.cast.all.length);
+    if (state === 'CURE') return o(this.curedCount, this.patients.length);
     if (state === 'INVESTIGATE') return o(this.filesFound, this.nearestFile()?.file.where);
     if (state === 'ESCAPE') return o(this.escapeTime ?? difficulty().lockdownSeconds);
     return o ?? null;
@@ -189,6 +203,7 @@ export class Chapter1 {
   // Which chapter: 1 (The Infection) or 2 (The True Facility).
   start(chapter = 1) {
     this.chapter = chapter;
+    this.sidekick.release();
     this.ch2.stop();
     for (const npc of this.cast.all) {
       npc.person.root.visible = true;
@@ -224,17 +239,16 @@ export class Chapter1 {
     this.freezerDoor.locked = FREEZER_LOCKED;
     this.lockingFreezer = false;
     this.managerDoor.setOpen(-1);
-    // The day starts at home (morning.js), which calls beginIntro() once
-    // you're up on 2F.
+    this.yourCar.park();
     this.fx.fade(1, 0);
     this.fx.fade(0, 1.2);
+    // Both chapters start at your desk on 2F.
+    this.player.spawn(this.world.spawn);
     if (chapter === 2) {
       this.ch2.start();
       return;
     }
-    this.morning.onDone = () => this.beginIntro();
-    this.setState('MORNING', null, false);
-    this.morning.start();
+    this.beginIntro();
   }
 
   // At the office: your manager heads over to your desk.
@@ -251,7 +265,7 @@ export class Chapter1 {
     }
     // Any skip starts at the office, at your desk (?at= can move you after).
     if (state === 'INTRO' || STAGES.includes(state)) {
-      this.morning.finish();
+      this.yourCar.park();
       this.player.spawn(this.world.spawn);
     }
     if (state === 'INTRO') {
@@ -280,7 +294,7 @@ export class Chapter1 {
     if (step >= 5) for (const bin of this.hauler.bins) this.hauler.load(bin);
     if (step >= 6) this.sealFreezer();
     if (step >= 7) this.equipAntidote();
-    if (step >= 8) for (const npc of this.cast.all) npc.cure(CURED_LINES[npc.name] ?? CURED_LINES.default);
+    if (step >= 8) for (const npc of this.patients) npc.cure(CURED_LINES[npc.name] ?? CURED_LINES.default);
     if (step >= 9) for (const f of this.files) f.found = true;
     if (state === 'ESCAPE') {
       this.player.spawn({ x: 21.4, y: 8, z: 4, yaw: -Math.PI / 2 });
@@ -298,7 +312,7 @@ export class Chapter1 {
   }
 
   update(dt, input, active) {
-    this.morning.update(dt, input, active);
+    this.yourCar.update(dt, input, active);
     this.runTimers(dt);
     this.updateFreezerLock();
     this.updateFileHint(dt);
@@ -306,6 +320,7 @@ export class Chapter1 {
     this.ch2.update(dt);
     this.ending.update(dt);
     this.updateReinfection(dt);
+    this.sidekick.update(dt);
     this.spill.update(dt);
     this.hauler.update(dt, input, active && !this.inputLocked);
 
@@ -374,6 +389,9 @@ export class Chapter1 {
     boss.talking = false;
     this.player.lookTarget = null;
     if (walkBack) boss.walkPath([...BOSS_ROUTE].reverse(), (n) => { n.yaw = Math.PI / 2; });
+    // Marcy, at the desk behind yours, invites herself along.
+    await this.sidekick.introduce();
+    if (token !== this.token) return;
     this.setState('TO_LOCKERS', OBJECTIVES.TO_LOCKERS);
   }
 
@@ -440,7 +458,7 @@ export class Chapter1 {
   // Everyone turns, goob gets into the vents, the elevator jams, and it all
   // starts spreading.
   startOutbreak() {
-    for (const npc of this.cast.all) if (!npc.infected) npc.infect();
+    for (const npc of this.patients) if (!npc.infected) npc.infect();
     // Goob starts on every floor, most of it on 1F (see OUTBREAK_SEEDS).
     for (const [area, [count, volume]] of Object.entries(OUTBREAK_SEEDS)) {
       const kind = area === 'Outside' ? 'floor' : 'vent';
@@ -489,9 +507,9 @@ export class Chapter1 {
       };
     }
     if (this.state === 'CURE') {
-      for (const npc of this.cast.all) if (npc.infected) totals[this.world.areaAt(npc.pos)] += 1;
+      for (const npc of this.patients) if (npc.infected) totals[this.world.areaAt(npc.pos)] += 1;
       // Bars measure against everyone, so they shrink as you cure people.
-      const everyone = this.cast.all.length;
+      const everyone = this.patients.length;
       return {
         title: 'Infected by floor',
         rows: AREAS.map((area) => ({
@@ -575,13 +593,14 @@ export class Chapter1 {
   }
 
   lockFreezer() {
-    const a = FREEZER_AREA;
-    const inside = (p) => p.x > a.x0 && p.x < a.x1 && p.z > a.z0 && p.z < a.z1 && p.y > -1 && p.y < 3;
+    const inside = (p) => this.inFreezer(p);
     if (inside(this.player.pos)) {
       this.hud.toast('Step out of the freezer first.', 2);
       return;
     }
-    // Nobody gets locked in with the goob, infected or not.
+    // Nobody gets locked in with the goob, infected or not. (Marcy steps out
+    // of the way herself.)
+    this.sidekick.stepAside();
     const trapped = this.cast.all.filter((npc) => inside(npc.pos));
     if (trapped.length) {
       const who = trapped.length === 1 ? `${trapped[0].name} is` : `${trapped.length} people are`;
@@ -654,7 +673,7 @@ export class Chapter1 {
       this.contact.clear();
       return;
     }
-    for (const victim of this.cast.all) {
+    for (const victim of this.patients) {
       if (!victim.cured) continue;
       const carrier = this.cast.all.find((n) => n.infected && n.brain?.state !== 'stunned'
         && Math.abs(n.pos.y - victim.pos.y) < 1
@@ -669,7 +688,7 @@ export class Chapter1 {
       this.contact.delete(victim);
       victim.infect();
       sfx.moan(victim.pos, 0.9);
-      this.hud.toast(`${carrier.name} re-infected ${victim.name}! (${this.curedCount}/${this.cast.all.length} cured)`, 3);
+      this.hud.toast(`${carrier.name} re-infected ${victim.name}! (${this.curedCount}/${this.patients.length} cured)`, 3);
       this.hud.setObjective(this.objectiveFor('CURE'));
     }
   }
@@ -683,7 +702,7 @@ export class Chapter1 {
     sfx.cure(npc.pos);
     this.fx.flash('#8fd8ff', 0.3);
     const cured = this.curedCount;
-    const total = this.cast.all.length;
+    const total = this.patients.length;
     this.hud.toast(`${npc.name} is cured! (${cured}/${total})`, 2.5);
     this.hud.setObjective(this.objectiveFor('CURE'));
     this.saveCheckpoint();
@@ -715,6 +734,7 @@ export class Chapter1 {
     sfx.pickup();
     this.onFileFound?.(item.file);
     await this.reader.open(item.file);
+    this.sidekick.onFileRead();
     const saved = this.outbreak && this.chapter === 1; // (chapter 2's checkpoints don't keep files)
     this.hud.toast(`File found (${this.filesFound}/${this.files.length}).${saved ? ' Checkpoint saved.' : ''} Pressing 'J' shows your files again.`, 2.5);
     if (this.state === 'INVESTIGATE') this.hud.setObjective(this.objectiveFor('INVESTIGATE'));
@@ -807,7 +827,7 @@ export class Chapter1 {
 
   // Everyone on 3F, and the coworkers on 2F nearest the stairwell.
   escapeInfected() {
-    const cured = this.cast.all.filter((n) => !n.infected && n !== this.victoria && n !== this.cast.boss);
+    const cured = this.patients.filter((n) => !n.infected && n !== this.victoria && n !== this.cast.boss);
     const top = cured.filter((n) => n.pos.y > 7);
     const second = cured.filter((n) => n.pos.y > 3 && n.pos.y < 7)
       .sort((a, b) => a.pos.distanceTo(STAIRWELL_2F) - b.pos.distanceTo(STAIRWELL_2F))
@@ -867,8 +887,8 @@ export class Chapter1 {
     this.alarmEl.hidden = true;
     this.goob.spreading = false;
     this.setState('EPILOGUE', null, false);
-    // Your car moves out of the way of the crowd (see Morning.finish()).
-    this.morning.finish();
+    // (Out of your car, if you were sitting in it, and back in its stall.)
+    this.yourCar.park();
     this.hud.setGoob(null);
     this.vacuum.equip(false); // (a cutscene: nothing in your hands)
     await this.ending.run(this.victoria);
@@ -956,7 +976,7 @@ export class Chapter1 {
     this.hud.toast('', 0);
     this.world.setCanisterVisible(false);
     this.putOnSuit();
-    this.morning.finish();
+    this.yourCar.park();
     this.player.spawn(c.player);
     this.player.suit = c.suit;
     this.player.lookTarget = null;
@@ -985,12 +1005,18 @@ export class Chapter1 {
     if (!this.elevatorSpot) this.elevatorSpot = this.graph.addHidingSpot(car.x, car.y, car.z, 'elevator');
     // Anyone the checkpoint doesn't cover is infected where they stand (so the
     // chapter can always be finished).
-    for (const npc of this.cast.all.slice(c.npcs.length)) if (!npc.infected) npc.infect();
+    for (const npc of this.cast.all.slice(c.npcs.length)) if (!npc.infected && !this.sidekick.is(npc)) npc.infect();
     c.npcs.forEach((s, i) => {
       const npc = this.cast.all[i];
       if (!npc) return;
       npc.pos.set(s.x, s.y, s.z);
       npc.yaw = s.yaw;
+      // (Marcy's with you, never infected: she picks up following you.)
+      if (this.sidekick.is(npc)) {
+        npc.path = null;
+        if (npc.infected) { npc.brain = null; npc.mode = 'stand'; npc.person.setInfected(false); }
+        return;
+      }
       if (s.cured) {
         npc.cure(CURED_LINES[npc.name] ?? CURED_LINES.default);
       } else {

@@ -11,6 +11,9 @@ export class Hud {
       location: document.getElementById('location'),
       prompt: document.getElementById('prompt'),
       toast: document.getElementById('toast'),
+      bark: document.getElementById('bark'),
+      barkSpeaker: document.getElementById('bark-speaker'),
+      barkText: document.getElementById('bark-text'),
       debug: document.getElementById('debug'),
       objective: document.getElementById('objective'),
       objectiveFly: document.getElementById('objective-fly'),
@@ -30,6 +33,7 @@ export class Hud {
     };
     this.cache = {};
     this.toastTime = 0;
+    this.barkTime = 0;
   }
 
   setText(key, text) {
@@ -182,8 +186,21 @@ export class Hud {
     this.toastTime = seconds;
   }
 
+  // Something said by someone with you, as a subtitle (null clears it).
+  bark(speaker, text, seconds = 3.5) {
+    const el = this.el;
+    el.bark.hidden = !text;
+    el.barkSpeaker.textContent = speaker ? `${speaker}:` : '';
+    el.barkText.textContent = text ? withKeys(text) : '';
+    this.barkTime = text ? seconds : 0;
+  }
+
   update(dt) {
     this.updateAnnouncement(dt);
+    if (this.barkTime > 0) {
+      this.barkTime -= dt;
+      if (this.barkTime <= 0) this.el.bark.hidden = true;
+    }
     if (this.toastTime <= 0) return;
     this.toastTime -= dt;
     if (this.toastTime <= 0) this.setText('toast', null);
