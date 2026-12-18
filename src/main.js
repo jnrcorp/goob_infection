@@ -188,6 +188,10 @@ chapter.onCheckpoint = (checkpoint) => saveGame(checkpoint);
 // infected), and for the infected only where they can open doors (Hard).
 world.doorSensors = () => [...cast.all, ...chapter.ch2.wing.prisoners.map((q) => q.npc)].filter((n) => n.person.root.visible
   && (n.infected ? difficulty().infectedOpenDoors : n.cured || !!n.path || n.mode === 'route'));
+// People standing in an elevator car ride up and down with it.
+for (const e of [world.elevator, world.secretElevator, world.gantryElevator]) {
+  e.riders = () => [...cast.all, ...chapter.ch2.wing.prisoners.map((q) => q.npc)].filter((n) => n.person.root.visible);
+}
 // The bathroom tap at home is the "brush your teeth" chore while that's still to do.
 world.faucets.get('home-bath').blocked = () => chapter.morning.stage === 'CHORES' && !chapter.morning.done.has('teeth');
 cast.setEnv({
@@ -846,7 +850,28 @@ async function runStartupSimulation() {
   }
   if (params.has('secretto')) world.secretElevator.request(Number(params.get('secretto')));
   if (params.has('gantryto')) world.gantryElevator.request(Number(params.get('gantryto')));
-  if (params.has('elevatorto')) world.elevator.request(Number(params.get('elevatorto')));
+  // ?elevatorto=3,2:1.5 presses 3, then 2 after 1.5 s more (logging each stop).
+  if (params.has('elevatorto')) {
+    const e = world.elevator;
+    let at = e.current;
+    const watch = () => {
+      if (e.current !== at && e.phase === 'opening') console.log(`[report] elevator stopped at ${e.def.floorNames[(at = e.current)]}`);
+    };
+    for (const press of params.get('elevatorto').split(',')) {
+      const [floor, wait] = press.split(':');
+      for (let t = 0; t < (Number(wait) || 0); t += 1 / 30) {
+        await simulate(1 / 30);
+        watch();
+      }
+      e.request(Number(floor));
+      console.log(`[report] pressed ${e.def.floorNames[Number(floor)]} (car at y ${e.carY.toFixed(2)}, lit ${[...e.stops].map((i) => e.def.floorNames[i])})`);
+    }
+    for (let t = 0; t < (Number(params.get('after')) || 0); t += 1 / 30) {
+      await simulate(1 / 30);
+      watch();
+    }
+    params.delete('after');
+  }
   await simulate(Number(params.get('after')) || 0);
   if (params.has('report')) {
     const npc = cast.all.find((n) => n.name === params.get('report'));

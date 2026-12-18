@@ -6,6 +6,7 @@ const CAR_SPEED = 1.6;   // m/s
 const DOOR_SPEED = 1.1;  // fraction per second
 const HOLD_OPEN = 4;     // seconds before doors close on their own
 const CAR_HEIGHT = 3;
+const ARRIVE = 1e-3;     // (a floor this close counts as reached, not passed)
 const DISPLAY_W = 0.56; // floor display over each landing's doors
 const DISPLAY_H = 0.18;
 // Floor buttons: dim until pressed, then lit amber until the car arrives.
@@ -37,6 +38,9 @@ function buttonLabel(text) {
 
 // Elevator car that travels between floors, with sliding shaft doors and
 // call buttons on each floor. Phases: closed → opening → open → closing → moving.
+// Any number of floors can be pressed at once (`stops`): the car keeps
+// going the way it's headed, stopping at each pressed floor it comes to,
+// then turns round for the rest.
 export class Elevator {
   constructor(ctx, def) {
     const { scene, collision, materials, interactions } = ctx;
@@ -45,11 +49,15 @@ export class Elevator {
     this.lockedMessage = null;
     this.floors = def.floors;
     this.current = def.startFloor;
-    this.target = this.current;
+    this.stops = new Set();
+    this.dir = 0; // +1 up, -1 down, 0 idle
     this.carY = this.floors[this.current];
     this.phase = 'closed';
     this.timer = 0;
     this.open = this.floors.map(() => 0);
+    // Who else rides along (people standing in the car): a list of things
+    // with a `pos`. (The player and the bins ride on the car floor itself.)
+    this.riders = () => [];
 
     const { x0, x1, z0, z1 } = def;
     const cx = (x0 + x1) / 2;
@@ -242,6 +250,36 @@ export class Elevator {
     this.syncDoors();
   }
 
+  // The next floor the car will stop at (where it is, if nothing's pressed).
+  // Only ever set to park the car (current = target = floor): that drops
+  // every stop. (To send it somewhere, request().)
+  get target() {
+    return this.nextStop() ?? this.current;
+  }
+
+  set target(_floor) {
+    this.stops = new Set();
+    this.dir = 0;
+  }
+
+  // The nearest pressed floor ahead in the direction it's going, or failing
+  // that the nearest one the other way.
+  nextStop() {
+    if (!this.stops.size) return null;
+    const ahead = (dir) => {
+      let best = null;
+      for (const i of this.stops) {
+        const d = (this.floors[i] - this.carY) * dir;
+        if (d > -ARRIVE && (best === null || d < (this.floors[best] - this.carY) * dir)) best = i;
+      }
+      return best;
+    };
+    if (this.dir) return ahead(this.dir) ?? ahead(-this.dir);
+    let best = null;
+    for (const i of this.stops) if (best === null || Math.abs(this.floors[i] - this.carY) < Math.abs(this.floors[best] - this.carY)) best = i;
+    return best;
+  }
+
   get jammed() {
     return this.phase === 'jammed';
   }
@@ -267,14 +305,16 @@ export class Elevator {
       this.hud?.toast(this.floorLocks[floor], 3);
       return;
     }
-    if (this.phase === 'moving' || this.jammed) return;
-    if (floor === this.current) {
+    if (this.jammed) return;
+    if (floor === this.current && this.phase !== 'moving') {
       if (this.phase === 'closed' || this.phase === 'closing') this.phase = 'opening';
       else if (this.phase === 'open') this.timer = HOLD_OPEN;
       return;
     }
-    this.target = floor;
-    if (this.phase !== 'closing') this.phase = 'closing';
+    // (Pressed while moving: it stops there on the way if it hasn't gone
+    // past yet; otherwise on the way back.)
+    this.stops.add(floor);
+    if (this.phase === 'closed' || this.phase === 'opening' || this.phase === 'open') this.phase = 'closing';
   }
 
   playerInDoorway(player) {
@@ -305,19 +345,47 @@ export class Elevator {
           break;
         }
         this.open[i] = Math.max(0, this.open[i] - dt * DOOR_SPEED);
-        if (this.open[i] === 0) this.phase = this.target !== i ? 'moving' : 'closed';
+        if (this.open[i] === 0) {
+          this.stops.delete(i);
+          const next = this.nextStop();
+          if (next === null) {
+            this.phase = 'closed';
+            this.dir = 0;
+          } else {
+            this.phase = 'moving';
+            this.dir = Math.sign(this.floors[next] - this.carY);
+          }
+        }
         break;
       case 'moving': {
-        const dy = this.floors[this.target] - this.carY;
+        const from = this.carY;
+        const next = this.nextStop();
+        if (next === null) {
+          // (Every stop dropped mid-ride: carry on to the nearest floor.)
+          let near = 0;
+          this.floors.forEach((fy, n) => { if (Math.abs(fy - this.carY) < Math.abs(this.floors[near] - this.carY)) near = n; });
+          if (this.floors[near] === this.carY) {
+            this.current = near;
+            this.phase = 'opening';
+            this.dir = 0;
+            break;
+          }
+          this.stops.add(near);
+          break;
+        }
+        this.dir = Math.sign(this.floors[next] - this.carY);
+        const dy = this.floors[next] - this.carY;
         const step = CAR_SPEED * dt;
-        if (Math.abs(dy) <= step) {
-          this.carY = this.floors[this.target];
-          this.current = this.target;
+        if (Math.abs(dy) <= step + ARRIVE) {
+          this.carY = this.floors[next];
+          this.current = next;
+          this.stops.delete(next);
           this.phase = 'opening';
           sfx.elevator({ x: this.def.doorAt, y: this.carY + 1.5, z: this.def.doorZ });
         } else {
           this.carY += Math.sign(dy) * step;
         }
+        this.carry(from, this.carY - from);
         break;
       }
     }
@@ -327,12 +395,23 @@ export class Elevator {
     this.updateButtons();
   }
 
-  // The pressed floor's button (in the car) and call lamp (on that landing)
+  // Everyone standing in the car (on its floor, at height `from`) moves up
+  // or down with it.
+  carry(from, dy) {
+    if (!dy) return;
+    const { x0, x1, z0, z1 } = this.def;
+    for (const r of this.riders()) {
+      const p = r.pos;
+      if (p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1 && Math.abs(p.y - from) < 0.6) p.y += dy;
+    }
+  }
+
+  // Each pressed floor's button (in the car) and call lamp (on that landing)
   // stay lit until the car gets there; every other button is dark.
   updateButtons() {
-    const pending = !this.jammed && this.target !== this.current ? this.target : -1;
-    this.buttonFaces.forEach((m, i) => m.color.copy(i === pending ? BUTTON_ON : BUTTON_OFF));
-    this.lamps.forEach((m, i) => m.color.copy(i === pending ? LAMP_ON : LAMP_OFF));
+    const lit = (i) => !this.jammed && this.stops.has(i);
+    this.buttonFaces.forEach((m, i) => m.color.copy(lit(i) ? BUTTON_ON : BUTTON_OFF));
+    this.lamps.forEach((m, i) => m.color.copy(lit(i) ? LAMP_ON : LAMP_OFF));
   }
 
   syncCar() {
