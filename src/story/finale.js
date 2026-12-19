@@ -16,6 +16,7 @@ const GATHER = [
   { name: 'Dale', x: 12.6, z: -4.4 }, { name: 'Priya', x: 11.6, z: -5.6 }, { name: 'Hank', x: 12.3, z: -6.8 },
   { name: 'Nell', x: 13.6, z: -7.5 }, { name: 'Kevin', x: 15, z: -7.6 }, { name: 'Pat', x: 16.3, z: -7.1 },
   { name: 'Marcy', x: 10.6, z: -6.9 }, { x: 11.4, z: -8.2 }, { x: 14.3, z: -8.9 }, { x: 17.2, z: -8.3 },
+  { x: 12.8, z: -9.4 }, { x: 18.0, z: -6.4 },
 ];
 
 const ARREST = [
@@ -44,8 +45,11 @@ const RESCUED = [
   { speaker: 'Otis', text: 'Twenty years I guarded that place. First time I ever walked out the front.' },
   { speaker: 'Martin', text: 'I’m going to find every plaque Victoria ever handed out, and I’m going to melt them down.' },
   { speaker: 'Kevin', text: 'I’m still a little green. Is that normal? Dr. Pell, is that normal?' },
+  { speaker: 'Marcy', text: 'Nobody noticed me the whole night. Best night of my life. Same time next week? Kidding. Mostly.' },
   { speaker: 'Dr. Pell', text: 'Perfectly normal, Kevin. Probably. Let’s get you all home.' },
 ];
+// If you found all five missing employees' badges on B3.
+const BADGES_LINE = { speaker: 'Dr. Pell', text: 'And you found their badges. Pruitt, Okafor, Hammond, Delgado, Ashby. Their families will have something to bury. Thank you, Champ.' };
 const NEWS_2 = [
   'Good evening. A week after Goob Co. was shut down, police have uncovered a secret facility beneath the company’s headquarters: a level not shown on any building plan.',
   'Ten employees were found held in cells there, scheduled for what internal documents call “transfer.” All ten were brought out alive by the same anonymous whistleblower known only as “Champ.”',
@@ -242,7 +246,8 @@ export class Finale {
   // Chapter 2's ending: up out of B3 into the parking lot at night, where
   // the police are already raiding the building; the people you freed say a
   // few words, then the news and the credits.
-  async runChapter2(rescued) {
+  // allBadges: you found the five badges (an extra line).
+  async runChapter2(rescued, { allBadges = false } = {}) {
     this.running = true;
     const { player, fx, dialogue } = this;
     await fx.fade(1, 0.8);
@@ -263,7 +268,7 @@ export class Finale {
     player.lookTarget = { x: 13.4, y: 1.5, z: -6.4 };
     this.sirenIn = 0;
     await fx.fade(0, 1.2);
-    await dialogue.play(RESCUED);
+    await dialogue.play(allBadges ? [...RESCUED.slice(0, -1), BADGES_LINE, RESCUED.at(-1)] : RESCUED);
     await fx.fade(1, 1.2);
     await this.news(NEWS_2, { headline: 'BREAKING: SECRET GOOB FACILITY FOUND UNDER HQ', graphic: 'THERE IS<br>NO B2' });
     await this.credits(CREDITS_2);

@@ -7,6 +7,7 @@ import { LAUNCH_STATES } from './launch.js';
 import { IsolationWing, WING_STATES } from './isolation.js';
 import { Lockdown, LOCKDOWN_STATES } from './lockdown.js';
 import { sfx } from '../core/sound.js';
+import { createUpgrades } from '../world/pickups.js';
 
 // Chapter 2: The True Facility.
 // A week after the office was shut down, you go back after dark to clear out
@@ -63,23 +64,51 @@ const GUARDS = [
   { name: 'Guard Blake', look: { skin: 0xf1c27d, hair: 0x5a3a1a, hairStyle: 'short' }, route: [{ x: 15.8, z: 20, wait: 2 }, { x: 28.2, z: 20 }, { x: 28.2, z: 32.2, wait: 2 }, { x: 15.8, z: 32.2 }] },
   { name: 'Guard Okoro', look: { skin: 0x8d5524, hair: 0x111111 }, route: [{ x: 16, z: 16.2, wait: 2 }, { x: 34.5, z: 16.2, wait: 3 }, { x: 34.5, z: 16, wait: 1 }, { x: 16, z: 16 }] },
 ];
+// The mini-boss: a guard soaked in goob, keeping watch over the control room
+// (where the cell release is). A blast barely staggers him: slip past, have
+// Marcy distract him, or sneak up and spray him clean (a long spray).
+GUARDS.push({
+  name: 'Guard Voss', soaked: true, look: { skin: 0xf1c27d, hair: 0x2b1d0e, hairStyle: 'short' },
+  route: [{ x: 32.2, z: 21.2, wait: 2.5 }, { x: 34.6, z: 21.2 }, { x: 34.6, z: 24.8, wait: 3 }, { x: 32.2, z: 24.8 }],
+});
+const VOSS_SHRUG = 'The blast splashes right off Guard Voss. He\u2019s soaked in goob. Sneak past him, or get behind him and spray him clean (hold F).';
+const VOSS_CURED = 'Guard Voss sags against the wall, blinking. "What... what month is it?" He won\u2019t be stopping anyone.';
+// Hidden extras on B3, for whoever goes looking: quiet boots (guards notice
+// you slower), antidote concentrate (cures twice as fast), and the badges of
+// the five missing employees (from the vat room clipboard).
+const EXTRAS = [
+  { kind: 'boots', x: 4.6, y: -12, z: 27.2, yaw: 0.5, label: 'Put on the quiet boots (guards notice you slower)', where: 'staff lockers' },
+  { kind: 'concentrate', x: 30.7, y: -12, z: 27.1, label: 'Take the antidote concentrate (cures twice as fast)', where: 'guard break room' },
+];
+const BADGES = [
+  { name: 'G. PRUITT', x: 34.8, z: 12.9, yaw: 0.6 },
+  { name: 'D. OKAFOR', x: 0.8, z: 23.2, yaw: 2.1 },
+  { name: 'P. HAMMOND', x: 22, z: 26.2, yaw: -0.8 },
+  { name: 'R. DELGADO', x: 13.3, z: 9.2, yaw: 1.4 },
+  { name: 'K. ASHBY', x: 11.2, z: 33.2, yaw: 3 },
+].map((b) => ({ ...b, kind: 'badge', y: -12, label: `Pick up the badge (${b.name})` }));
+
 const OBJECTIVES = {
   C2_LETTER: 'Someone has left an envelope on your desk. Read it.',
-  C2_INFILTRATE: `Get down to the B1 basement. Find the hidden elevator in the north wall (code ${CODE}).`,
+  C2_INFILTRATE: `Take the stairs down to the B1 basement. Find the hidden elevator in its north wall, past the server room (code ${CODE}).`,
   C2_RIDE: 'Take the hidden elevator down.',
-  C2_KEYCARD: 'Find a security keycard (try the security office). Stay out of the flashlights: C to crouch, right mouse to knock a guard out.',
-  C2_CONTROL: 'Get into the control room (east end of the corridor) and open the holding cells.',
-  C2_CURE: (left) => `Kevin and Luis are infected. Cure them with the antidote (F). ${left} left.`,
-  C2_LEAVE: (inLobby, total) => `Get everyone to the elevator lobby (${inLobby}/${total}), then take the elevator up.`,
+  C2_KEYCARD: 'Find a security keycard (try the security office, at the west end of the B3 corridor). Stay out of the flashlights: C to crouch, right mouse to knock a guard out, press X for Marcy to distract one.',
+  C2_CONTROL: 'Get into the control room (east end of the B3 corridor) and open the holding cells. A goob-soaked guard keeps watch in there.',
+  C2_CURE: (left) => `Cure the infected prisoners with the antidote (F): ${left.join(' and ')}.`,
+  C2_LEAVE: (inLobby, total) => `Get everyone to the B3 elevator lobby (${inLobby}/${total}), then take the elevator up to B1.`,
 };
 // What freed prisoners say.
 const FREED_LINES = {
-  'Dr. Pell': ['Champ! You actually read the letter.', 'The batch hums. It hums our names. Get us out of here.'],
-  Martin: ['I scheduled the plaques. I never asked what they were for. I am so sorry.'],
-  Nell: ['I knew Gary wouldn’t leave without saying goodbye.'],
-  Ivo: ['I ran the numbers on the vats for two years. I thought the input was... soy.'],
-  Kevin: ['My head… I was dreaming I was in a jar. Am I still in a jar?'],
-  Luis: ['Is it Friday? They said Friday was the launch.'],
+  'Dr. Pell': ['Champ! You actually read the letter.', 'The batch hums. It hums our names. Get us out of here.', 'There are four more in the isolation wing, past the staff corridor. The ones who said no. Don’t leave them.'],
+  Martin: ['I scheduled the plaques. I never asked what they were for. I am so sorry.', 'Victoria keeps a shuttle on the roof. \u201cFor emergencies.\u201d I booked its maintenance. I never asked what kind of emergency.'],
+  Nell: ['I knew Gary wouldn’t leave without saying goodbye.', 'The guards took the last ones to \u201cshipping\u201d. There’s a launch site past the loading yard. I heard them laugh about it.'],
+  Ivo: ['I ran the numbers on the vats for two years. I thought the input was... soy.', 'If anyone restarts those vats, they will flood the building. Somebody should drain them. Somebody who is not me.'],
+  Kevin: ['My head… I was dreaming I was in a jar. Am I still in a jar?', 'I dreamed the jar was going to Mars. On Friday. It felt very specific.'],
+  Luis: ['Is it Friday? They said Friday was the launch.', 'Keep the suit on, Champ. Somebody up there has a key to every suit in the building.'],
+  Gloria: ['Accounts receivable. I asked where the money for \u201cinput\u201d was going. Once.', 'It went to a launch site past the loading yard. Rockets aren’t cheap. Neither are cover-ups.'],
+  Raj: ['Facilities. I said I wouldn’t weld the vat lids shut. I welded them. They locked me up anyway.', 'I welded those lids. If the vats ever restart, those welds won’t hold. Just so you know.'],
+  Otis: ['I was a guard here. Twenty years. I opened a cell for a kid who was crying. That’s all.', 'Victoria has an override for every hazard suit in this building. Every one. Watch your visor, kid.'],
+  Bev: ['Cafeteria. I put the goob in the soup. I didn’t know! I thought it was pesto!', 'I still have the soup recipe. I will be burning it. Ceremonially.'],
 };
 
 export const LETTER = {
@@ -129,6 +158,18 @@ export class Chapter2 {
     // People step out of the guards' way.
     cast.extras = () => (this.active ? [...this.guards.filter((g) => g.active), ...this.wing.prisoners.map((q) => q.npc).filter((n) => n.person.root.visible)] : []);
     for (const g of this.guards) g.setVisible(false);
+    this.voss = this.guards.find((g) => g.soaked);
+    this.voss.onShrugged = () => {
+      if (this.vossWarned) return;
+      this.vossWarned = true;
+      this.hud.toast(VOSS_SHRUG, 4.5);
+    };
+    // Hidden extras and badges (see EXTRAS, BADGES).
+    this.extras = createUpgrades(ctx, [...EXTRAS, ...BADGES], {
+      enabled: () => this.active && !this.ch1.busy,
+      onTake: (item) => this.takeExtra(item),
+    });
+    for (const e of this.extras) e.shown(false);
     this.after = new AfterCredits({ ch2: this, scene });
     this.part2 = new Part2({ ch2: this, ctx });
     this.wing = new IsolationWing(this, ctx);
@@ -245,7 +286,7 @@ export class Chapter2 {
 
   objectiveFor(state) {
     if (WING_STATES.includes(state)) return this.wing.objectiveFor(state);
-    if (state === 'C2_CURE') return OBJECTIVES.C2_CURE(this.infectedLeft);
+    if (state === 'C2_CURE') return OBJECTIVES.C2_CURE(this.prisoners.filter((p) => p.npc.infected).map((p) => `${p.name} (cell ${p.cell})`));
     if (state === 'C2_LEAVE') return OBJECTIVES.C2_LEAVE(this.inLobby, this.everyone.length);
     return OBJECTIVES[state] ?? null;
   }
@@ -261,6 +302,8 @@ export class Chapter2 {
     this.setupFacility();
     this.letterRead = false;
     this.letterProp.visible = true;
+    this.vossWarned = false;
+    this.setExtras(null);
     this.ch1.setState('C2_LETTER', OBJECTIVES.C2_LETTER);
     this.hud.toast('A week later. You came back after dark to clear out your desk.', 3.5);
   }
@@ -268,6 +311,9 @@ export class Chapter2 {
   // Chapter 1: none of this is here.
   stop() {
     this.active = false;
+    for (const e of this.extras) e.shown(false);
+    this.player.quiet = false;
+    this.ch1.antidote.strength = 1;
     this.after.reset();
     this.part2.stop();
     this.wing.stop();
@@ -397,12 +443,15 @@ export class Chapter2 {
     if (token !== ch1.token) return;
     this.letterRead = true;
     this.letterProp.visible = false;
+    // Marcy's at her desk behind yours, with a letter of her own.
+    await ch1.sidekick.introduce2();
+    if (token !== ch1.token) return;
     await this.fx.fade(1, 0.5);
     if (token !== ch1.token) return;
     this.arrived();
     await this.fx.fade(0, 0.6);
     ch1.busy = false;
-    this.hud.toast('Your old hazard gear was still in the bottom drawer. Suit, vacuum, antidote.', 3);
+    this.hud.toast('Your old hazard gear was still in the bottom drawer. Suit, vacuum, antidote. Marcy grabs a suit too.', 3.5);
   }
 
   // Letter read: suit up and find the elevator.
@@ -429,7 +478,12 @@ export class Chapter2 {
     sfx.lock();
     this.hud.toast('CELL RELEASE. Every cell door on the level unlocks with a clunk.', 3);
     this.openCells();
-    this.ch1.setState('C2_CURE', OBJECTIVES.C2_CURE(this.infectedLeft));
+    // The klaxon sends Voss (if he’s still soaked) off to answer it.
+    if (!this.voss.curedNow && this.voss.active) {
+      this.voss.setVisible(false);
+      this.hud.toast('CELL RELEASE. The klaxon goes, and Guard Voss lumbers off to answer it. Every cell door unlocks with a clunk.', 3.5);
+    }
+    this.ch1.setState('C2_CURE', this.objectiveFor('C2_CURE'));
     this.saveCheckpoint();
   }
 
@@ -479,6 +533,10 @@ export class Chapter2 {
 
   // The antidote worked on one of the infected prisoners (see Chapter1.cureNpc).
   cured(npc) {
+    if (npc === this.voss) {
+      this.cureVoss();
+      return;
+    }
     if (this.part2.cured(npc)) return;
     if (this.wing.cured(npc)) return;
     if (this.lockdown.cured(npc)) return;
@@ -491,12 +549,64 @@ export class Chapter2 {
     this.free(p);
     this.hud.toast(`${p.name} is cured!`, 2.5);
     if (this.ch1.state !== 'C2_CURE') return;
-    if (this.infectedLeft > 0) this.ch1.hud.setObjective(OBJECTIVES.C2_CURE(this.infectedLeft));
+    if (this.infectedLeft > 0) this.ch1.hud.setObjective(this.objectiveFor('C2_CURE'));
     else {
       // Not everyone yet: the isolation wing (isolation.js).
       this.saveCheckpoint();
       this.wing.begin();
     }
+  }
+
+  cureVoss() {
+    this.voss.cure();
+    sfx.cure(this.voss.pos);
+    this.fx.flash('#8fd8ff', 0.3);
+    this.hud.toast(VOSS_CURED, 4);
+    this.ch1.sidekick.say('Nice! One less flashlight. I\u2019ll put him down as \u201cconfused but fine\u201d.', true);
+  }
+
+  // Picked up one of the hidden extras or badges.
+  takeExtra(item) {
+    sfx.pickup();
+    item.taken = true;
+    item.sync();
+    this.applyExtra(item.kind);
+    if (item.kind === 'badge') {
+      const found = this.badgesFound;
+      const all = found === BADGES.length;
+      this.hud.toast(`Badge found (${found}/${BADGES.length}): ${item.name}.${all ? ' That\u2019s all five. Their families will get them back.' : ''}`, 3.5);
+      if (all) this.ch1.sidekick.say('All five badges. Pruitt, Okafor, Hammond, Delgado, Ashby. Somebody\u2019s going to remember their names now.', true);
+    } else if (item.kind === 'boots') {
+      this.hud.toast('Quiet boots on: guards take longer to notice you, even when you\u2019re moving.', 3.5);
+    } else {
+      this.hud.toast('Antidote concentrate clipped on: your spray cures twice as fast.', 3.5);
+    }
+  }
+
+  applyExtra(kind) {
+    if (kind === 'boots') this.player.quiet = true;
+    if (kind === 'concentrate') this.ch1.antidote.strength = 2;
+  }
+
+  get badgesFound() {
+    return this.extras.filter((e) => e.kind === 'badge' && e.taken).length;
+  }
+
+  // (For checkpoints: what's been picked up, by index.)
+  get extrasTaken() {
+    return this.extras.map((e) => e.taken);
+  }
+
+  // A new game of chapter 2, or a checkpoint: put the extras back (taken: by
+  // index, or null for none).
+  setExtras(taken) {
+    this.player.quiet = false;
+    this.ch1.antidote.strength = 1;
+    this.extras.forEach((e, i) => {
+      e.taken = !!taken?.[i];
+      e.shown(true);
+      if (e.taken) this.applyExtra(e.kind);
+    });
   }
 
   get inLobby() {
@@ -523,6 +633,13 @@ export class Chapter2 {
       // Everyone's in the lobby and you've taken the elevator up to B1.
       const up = this.world.secretElevator;
       if (this.inLobby === this.everyone.length && up.current === 1 && this.player.pos.y > -6 && this.player.pos.z > 24) this.finish();
+    }
+
+    // Keep the "nearest one left" hints up to date as you move.
+    this.hintIn = (this.hintIn ?? 0) - dt;
+    if (this.hintIn <= 0 && !this.ch1.busy) {
+      this.hintIn = 1;
+      if (['C2_EVIDENCE', 'C2_NIGHTSHIFT', 'C2_CLEANUP'].includes(state)) this.hud.setObjective(this.part2.objectiveFor(state));
     }
 
     // Security.
@@ -569,6 +686,8 @@ export class Chapter2 {
       wing: this.wing.snapshot(),
       lockdown: this.lockdown.snapshot(),
       part2: this.part2.snapshot(),
+      vossCured: this.voss.curedNow,
+      extras: this.extrasTaken,
     };
     this.ch1.onCheckpoint?.(this.ch1.checkpoint);
   }
@@ -593,6 +712,8 @@ export class Chapter2 {
     this.player.spawn(c.player);
     this.player.suit = c.suit ?? 100;
     this.setupFacility();
+    if (c.vossCured) this.voss.cure();
+    this.setExtras(c.extras);
     const secret = this.world.secretElevator;
     secret.lockedMessage = c.secretUnlocked ? null : 'RESTRICTED. A keypad glows beside the doors: ENTER CODE.';
     secret.current = secret.target = c.secretFloor ?? secret.def.startFloor;
@@ -607,6 +728,8 @@ export class Chapter2 {
     if (at.includes(c.state)) {
       this.keycard.visible = false;
       this.controlDoor.locked = null;
+      // (Past the cell release, a still-soaked Voss has gone: see releaseCells.)
+      if (c.state !== 'C2_CONTROL' && !c.vossCured) this.voss.setVisible(false);
     }
     if (c.state === 'C2_CURE' || WING_STATES.includes(c.state) || c.state === 'C2_LEAVE') {
       for (const d of this.cellDoors) { d.locked = null; d.setOpen(-1); }
@@ -728,7 +851,8 @@ export class Chapter2 {
     this.ch1.antidote.reset();
     this.goob.spreading = false;
     this.wing.cameras.forEach((cam) => this.wing.setCamera(cam, false));
-    await this.ch1.ending.runChapter2(this.everyone.map((p) => p.npc));
+    // (Marcy's with them.)
+    await this.ch1.ending.runChapter2([...this.everyone.map((p) => p.npc), this.ch1.sidekick.npc], { allBadges: this.badgesFound === BADGES.length });
     // Not over yet (see afterCredits.js).
     this.after.start();
   }

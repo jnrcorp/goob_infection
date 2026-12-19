@@ -9,6 +9,7 @@ import { buildBuilding } from './world/buildBuilding.js';
 import { createCast, pushAside } from './npc/cast.js';
 import { Player } from './player/player.js';
 import { Viewmodel } from './player/viewmodel.js';
+import { PhotoMode } from './ui/photoMode.js';
 import { Vacuum } from './player/vacuum.js';
 import { Antidote } from './player/antidote.js';
 import { GoobGraph } from './goob/goobGraph.js';
@@ -83,6 +84,7 @@ await loadStep(0.6, 'Hiring your coworkers…');
 const cast = createCast(ctx, world.props);
 const player = new Player(camera, collision);
 const viewmodel = new Viewmodel(materials);
+const photo = new PhotoMode({ camera, viewmodel, hud, collision });
 
 // ---------- Graphics quality ----------
 // 'auto' starts from a guess based on the GPU and steps down if the frame
@@ -436,11 +438,12 @@ function showKeyGuide() {
       ['Knock out a guard: air blast, up close', k('blast')],
       ['Car: gas / brake, steer', `${k('forward')} / ${k('back')}, ${k('left')} ${k('right')}`],
       ['Car: handbrake / get out', `${k('jump')} / ${k('interact')}`],
+      ['Marcy: distract the nearest guard', k('distract')],
     );
   } else {
     rows.push(['Crouch', k('crouch')], ['Let go of a bin', k('letGo')]);
   }
-  rows.push(['Files', k('files')], ['Pause', 'Esc']);
+  rows.push(['Files', k('files')], ['Photo mode', k('photo')], ['Pause', 'Esc']);
   const guide = document.getElementById('pause-keys');
   guide.innerHTML = '';
   for (const [what, key] of rows) {
@@ -614,6 +617,8 @@ window.addEventListener('keydown', (e) => {
 const params = new URLSearchParams(location.search);
 let debug = params.has('debug');
 const noLock = params.has('nolock');
+// ?god: guards and cameras never catch you, no suit damage (testing).
+if (params.has('god')) chapter.god = true;
 if (DIFFICULTIES[params.get('difficulty')]) {
   settings.difficulty = params.get('difficulty'); // for this visit only, not saved
   showDifficulty();
@@ -756,7 +761,7 @@ if (params.has('filecheck')) {
     console.log(`[report] file ${file.id}: rests on ${ground.toFixed(2)} (placed at ${y}), ${buried ? 'BURIED' : 'clear'}`);
   }
   // (And the hidden vacuum upgrades.)
-  for (const u of chapter.upgrades) {
+  for (const u of [...chapter.upgrades, ...chapter.ch2.extras]) {
     const ground = collision.groundAt(u.x, u.z, u.y + 0.3, 0.02, 0.6);
     const buried = collision.pointInside(new THREE.Vector3(u.x, u.y + 0.1, u.z));
     console.log(`[report] upgrade ${u.kind}: rests on ${ground.toFixed(2)} (placed at ${u.y}), ${buried ? 'BURIED' : 'clear'} in ${world.locationAt(u)}`);
@@ -867,6 +872,13 @@ async function runStartupSimulation() {
     params.delete('after');
   }
   await simulate(Number(params.get('after')) || 0);
+  // ?finish2=N: start chapter 2's ending and run N seconds of it (testing;
+  // with ?stage=C2_LEAVE). ?badges: as if all five badges were found.
+  if (params.has('finish2')) {
+    if (params.has('badges')) chapter.ch2.setExtras(chapter.ch2.extras.map((e) => e.kind === 'badge'));
+    chapter.ch2.finish();
+    await simulate(Number(params.get('finish2')) || 3);
+  }
   if (params.has('report')) {
     const npc = cast.all.find((n) => n.name === params.get('report'));
     const open = world.doors.filter((d) => d.isOpen).map((d) => d.label);
@@ -880,6 +892,13 @@ async function runStartupSimulation() {
     }
     console.log(`[report] goob volume by area: ${JSON.stringify(byFloor)}`);
     console.log(`[report] elevator music level ${world.musicLevelAt(player.pos).toFixed(2)}`);
+    if (chapter.chapter === 2) {
+      const mc = chapter.sidekick;
+      console.log(`[report] Marcy: ${mc.place} at ${mc.npc.pos.x.toFixed(1)}, ${mc.npc.pos.y.toFixed(1)}, ${mc.npc.pos.z.toFixed(1)} visible ${mc.npc.person.root.visible} suited ${!!mc.npc.person.suited}`);
+      const gs = chapter.ch2.guards.filter((g) => g.active).map((g) => `${g.name}${g.soaked ? ' (soaked' + (g.curedNow ? ', cured' : '') + ')' : ''} at ${g.pos.x.toFixed(1)},${g.pos.z.toFixed(1)}${g.distraction ? ' distracted' : ''}${g.stagger > 0 ? ' staggered' : ''}${g.out > 0 ? ' out' : ''}`);
+      console.log(`[report] guards: ${gs.join('; ') || 'none'}`);
+      console.log(`[report] extras: ${chapter.ch2.extras.map((e) => `${e.kind}${e.taken ? ' taken' : ''}${e.shownNow ? '' : ' hidden'}`).join(', ')}; quiet ${!!player.quiet}; strength ${antidote.strength}`);
+    }
     const outside = {};
     for (const blob of goob.blobs.values()) {
       if (chapter.areaOf(blob.node) !== 'Outside') continue;
@@ -946,6 +965,7 @@ runStartupSimulation().then(() => {
     step(Math.min(dt, 0.05));
     watchFrameRate(dt);
     gfx.render();
+    photo.capture(gfx.renderer.domElement);
     input.endFrame();
   });
 });
@@ -995,6 +1015,11 @@ function step(dt) {
       player.lookTarget = { x: next.x, y: next.y + 1.5, z: next.z };
     }
   }
+  // ?aimguard=Voss: keep the camera on that guard (testing).
+  const aimGuard = params.get('aimguard') && chapter.ch2.guards.find((g) => g.name.endsWith(params.get('aimguard')));
+  if (aimGuard?.active) player.lookTarget = { x: aimGuard.pos.x, y: aimGuard.pos.y + 1.3, z: aimGuard.pos.z };
+  // ?aimletter: look at chapter 2's envelope (testing).
+  if (params.has('aimletter') && chapter.ch2.letterProp.visible) player.lookTarget = chapter.ch2.letterProp.position.clone();
   if (params.has('holdshift')) input.keys.add('ShiftLeft');
   // ?report: the closest any two people walking about ever got (testing).
   if (params.has('report')) {
@@ -1089,6 +1114,16 @@ function step(dt) {
   if (state === 'playing' && active && input.wasPressed('KeyJ') && !dialogue.active) {
     if (reader.active) reader.close();
     showFiles();
+  }
+
+  // O: photo mode (the world holds still while you line up a picture).
+  if (photo.active && state !== 'playing' && state !== 'paused') photo.exit();
+  if (state === 'playing' && active && input.wasPressed('KeyO') && (photo.active || (controlling && !reader.active && !dialogue.active))) photo.toggle();
+  if (state === 'playing' && photo.active) {
+    photo.update(dt, input, active);
+    setMuted(true);
+    hud.update(dt);
+    return;
   }
 
   // Reading a file pauses the world (the coworkers wait politely).

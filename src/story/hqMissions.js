@@ -243,16 +243,19 @@ const HOSTAGES = [
     name: 'Officer Diaz', officer: 0, x: 3.5, y: 4, z: 21.6, yaw: Math.PI / 2, where: '2F conference room',
     guard: { name: 'Guard Rook', look: { skin: 0xe0ac69, hair: 0x111111 }, route: [{ x: 8.4, z: 20.2, wait: 3 }, { x: 8.4, z: 23.3, wait: 3 }] },
     line: 'Champ! They jumped me on the stairs. Kim’s holding the lobby? Good. I’ll get down there. Watch yourself.',
+    more: 'Some of the night shift are still wandering around green. Hank the janitor’s one of them, and he’s got the roof key.',
   },
   {
     name: 'Leon', look: { shirt: 0xc8302a, pants: 0x2d3142, skin: 0x8d5524, hair: 0x111111, hairStyle: 'buzz' }, x: 22.7, y: 8, z: 6.8, yaw: -Math.PI / 2, where: '3F boardroom',
     guard: { name: 'Guard Vex', look: { skin: 0xf1c27d, hair: 0x5a3a1a, hairStyle: 'short' }, route: [{ x: 16, z: 2, wait: 3 }, { x: 16, z: 6.8, wait: 3 }] },
     line: 'I delivered a pizza. ONE pizza. To the boardroom. At 2 a.m. I should have known.',
+    more: 'The order said \u201croof party, bring extra napkins\u201d. Who has a party on a roof at 2 a.m.?',
   },
   {
     name: 'Marguerite', look: { shirt: 0x4f7ea8, pants: 0x3b3b3b, skin: 0xf1c27d, hair: 0xa8a8a8 }, x: 22.4, y: 0, z: 21.5, yaw: Math.PI, where: '1F infirmary',
     guard: { name: 'Guard Lusk', look: { skin: 0x6b4226, hair: 0x111111 }, route: [{ x: 19.4, z: 16.2, wait: 3 }, { x: 22.8, z: 16.2, wait: 3 }] },
     line: 'Thirty years cleaning this building, and they tie me to a chair with my own mop cord. Thank you, dear.',
+    more: 'Hank has a key to every door here, even the roof. He went wandering off green, poor thing. Cure him, would you?',
   },
 ];
 
@@ -349,7 +352,7 @@ export class Hostages {
     const p = this.personOf(h);
     p.pose = 'stand';
     p.update(0.016, 0);
-    await ch1.dialogue.play([{ speaker: h.name, text: h.line }]);
+    await ch1.dialogue.play([{ speaker: h.name, text: h.line }, ...(h.more ? [{ speaker: h.name, text: h.more }] : [])]);
     if (token !== ch1.token) return;
     await ch1.fx.fade(1, 0.35);
     if (token !== ch1.token) return;

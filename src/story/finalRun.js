@@ -31,7 +31,7 @@ const BREAK_ROOM_SPOTS = [[2.5, 19], [3.5, 22.5], [6, 22.8], [9.5, 20.5], [10.5,
 const ESCORT_START = { x: 6.5, y: 0, z: 18.6, yaw: 0 };
 // Infected waiting along the way out: cast members the hunt hasn't used.
 const ESCORT_THREATS = [
-  { name: 'Tom', x: 9, y: 0, z: 11.6 }, { name: 'Marcy', x: 17.5, y: 0, z: 11.5 }, { name: 'Janet', x: 16, y: 0, z: 6 },
+  { name: 'Tom', x: 9, y: 0, z: 11.6 }, { name: 'Dale', x: 17.5, y: 0, z: 11.5 }, { name: 'Janet', x: 16, y: 0, z: 6 },
   { name: 'Walt', x: 21.5, y: 0, z: 3 }, { name: 'Gus', x: 12, y: 0, z: -4 }, { name: 'Pat', x: 22, y: 0, z: -5 },
 ];
 const SAFE = { x0: 10, z0: -14, x1: 26, z1: -3 }; // the police line in the lot
