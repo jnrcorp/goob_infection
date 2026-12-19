@@ -117,6 +117,11 @@ export class Vacuum {
       );
       // An infinite tank (debug) never fills, so never needs emptying.
       if (!this.infinite) this.tank = Math.min(this.capacity, this.tank + removed);
+      // Just filled up: a slurp (and whoever's listening hears about it).
+      if (this.full) {
+        sfx.slurp();
+        this.onFull?.();
+      }
     }
 
     this.viewmodel.updateVacuum(dt, {

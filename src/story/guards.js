@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Person } from '../npc/person.js';
+import { cureBurst } from '../render/bursts.js';
 
 // Facility security guards (chapter 2): they walk a patrol route with a
 // flashlight, and notice you if you're in their beam for long enough. Being
@@ -100,6 +101,7 @@ export class Guard {
 
   // Sprayed clean: he sits down, confused, and is no threat any more.
   cure() {
+    if (!this.curedNow && this.active) cureBurst(this.pos);
     this.curedNow = true;
     this.suspicion = 0;
     this.distraction = null;

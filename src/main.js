@@ -6,10 +6,12 @@ import { createMaterials } from './render/materials.js';
 import { CollisionWorld } from './world/collision.js';
 import { Interactions } from './world/interaction.js';
 import { buildBuilding } from './world/buildBuilding.js';
+import { showStaticAround } from './world/staticBuilder.js';
 import { createCast, pushAside } from './npc/cast.js';
 import { Player } from './player/player.js';
 import { Viewmodel } from './player/viewmodel.js';
 import { PhotoMode } from './ui/photoMode.js';
+import { setBurstScene, updateBursts } from './render/bursts.js';
 import { Vacuum } from './player/vacuum.js';
 import { Antidote } from './player/antidote.js';
 import { GoobGraph } from './goob/goobGraph.js';
@@ -20,7 +22,8 @@ import { Chapter1 } from './story/chapter1.js';
 import { Input } from './core/input.js';
 import { ACTIONS, RESERVED, bind, resetBindings, keyName, keyOf } from './core/bindings.js';
 import { DIFFICULTIES, VOLUMES, settings, saveSettings, difficulty } from './core/settings.js';
-import { startAudio, setVolume, setMuted, setListener, setLoops, setMusic, sfx } from './core/sound.js';
+import { startAudio, setVolume, setMuted, setListener, setLoops, setMusic, setReverb, sfx } from './core/sound.js';
+import { ACHIEVEMENTS, onAchievement, unlock, earned, earnedCount, progress } from './core/achievements.js';
 import { saveGame, loadGame, clearSave } from './core/save.js';
 import { Hud } from './ui/hud.js';
 import { Dialogue } from './ui/dialogue.js';
@@ -37,6 +40,9 @@ const screens = {
   tbc: document.getElementById('tbc'),
   quit: document.getElementById('quit'),
   controls: document.getElementById('controls'),
+  achievements: document.getElementById('achievements'),
+  select: document.getElementById('select'),
+  confirm: document.getElementById('confirm'),
 };
 
 // ---------- Loading ----------
@@ -65,6 +71,7 @@ function initialQuality() {
   return settings.quality === 'auto' ? detectQuality(gfx.renderer) : settings.quality;
 }
 const scene = new THREE.Scene();
+setBurstScene(scene);
 scene.background = new THREE.Color('#9fb4c8');
 const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 120);
 
@@ -166,6 +173,7 @@ goob.spreadSpeed = () => difficulty().goobSpread * (chapter?.state === 'ESCAPE' 
 // them), and see through each other and past open door panels.
 const sightIgnore = new Set([...peopleColliders, ...world.doors.map((d) => d.openCollider)]);
 const vacuum = new Vacuum({ viewmodel, hud, scene, collision, sightIgnore });
+vacuum.onFull = () => unlock('fullTank');
 const antidote = new Antidote({ viewmodel, hud, scene, collision, sightIgnore });
 const spill = new Spill({ scene, materials, player, camera, viewmodel, goob, fx, hud, world, cast });
 await loadStep(0.84, 'Writing chapter 1…');
@@ -234,11 +242,29 @@ function goToTitle() {
   state = 'title';
   // Continue picks up from the autosave, if there is one.
   document.getElementById('menu-continue').hidden = !loadGame();
+  updateTitleExtras();
   showScreen('title');
+}
+
+// The title screen's Achievements count, and Chapter select once you've
+// finished a chapter.
+function updateTitleExtras() {
+  document.getElementById('menu-achievements').textContent = `Achievements (${earnedCount()}/${ACHIEVEMENTS.length})`;
+  document.getElementById('menu-select').hidden = !earned('chapter1') && !earned('chapter2');
 }
 
 function endChapter({ title, text, hint } = {}) {
   state = 'ended';
+  // Achievements for finishing (Airtight: no suit breach since the start).
+  const hard = settings.difficulty === 'hard';
+  if (chapter.chapter === 1) {
+    unlock('chapter1');
+    if (hard) unlock('chapter1Hard');
+    if (!chapter.breaches) unlock('noBreach1');
+  } else {
+    unlock('chapter2');
+    if (hard) unlock('chapter2Hard');
+  }
   clearSave(); // the chapter is finished; nothing to continue
   if (document.pointerLockElement) document.exitPointerLock();
   document.getElementById('tbc-heading').textContent = title ?? 'To be continued';
@@ -280,16 +306,138 @@ function beginPlay() {
   }
 }
 
-document.getElementById('menu-play').addEventListener('click', () => {
-  clearSave();
-  chapter.start();
-  beginPlay();
+// ---------- Starting over: ask first if it would replace your save ----------
+let confirmGo = null;
+let confirmBack = 'title';
+function confirmThen(back, go) {
+  const saved = loadGame();
+  if (!saved) {
+    go();
+    return;
+  }
+  confirmGo = go;
+  confirmBack = back;
+  document.getElementById('confirm-text').textContent = `This replaces your saved game (chapter ${saved.chapter ?? 1}). Continue won't pick it up again.`;
+  showScreen('confirm');
+}
+document.getElementById('confirm-yes').addEventListener('click', () => {
+  const go = confirmGo;
+  confirmGo = null;
+  go?.();
 });
-document.getElementById('menu-play2').addEventListener('click', () => {
-  clearSave();
-  chapter.start(2);
-  beginPlay();
+document.getElementById('confirm-no').addEventListener('click', () => {
+  confirmGo = null;
+  showScreen(confirmBack);
 });
+
+// A chapter from the start, or (stage) from a point in it.
+function newGame(n, stage = null) {
+  clearSave();
+  chapter.start(n);
+  if (stage) chapter.skipTo(stage);
+  beginPlay();
+}
+document.getElementById('menu-play').addEventListener('click', () => confirmThen('title', () => newGame(1)));
+document.getElementById('menu-play2').addEventListener('click', () => confirmThen('title', () => newGame(2)));
+
+// ---------- Achievements: the list (title screen) and the pop-up ----------
+function showAchievements() {
+  const list = document.getElementById('achievement-list');
+  list.innerHTML = '';
+  for (const a of ACHIEVEMENTS) {
+    const li = document.createElement('li');
+    li.className = earned(a.id) ? 'earned' : 'locked';
+    const title = document.createElement('b');
+    title.textContent = a.title;
+    const text = document.createElement('span');
+    const p = progress(a);
+    text.textContent = p !== null && !earned(a.id) ? `${a.text} (${p}/${a.goal})` : a.text;
+    li.append(title, text);
+    list.appendChild(li);
+  }
+  document.getElementById('achievements-count').textContent = `${earnedCount()} of ${ACHIEVEMENTS.length} earned`;
+  showScreen('achievements');
+}
+document.getElementById('menu-achievements').addEventListener('click', showAchievements);
+document.getElementById('achievements-back').addEventListener('click', () => showScreen('title'));
+
+const achievementEl = document.getElementById('achievement');
+let achievementHide = 0;
+onAchievement((a) => {
+  document.getElementById('achievement-title').textContent = a.title;
+  document.getElementById('achievement-text').textContent = a.text;
+  achievementEl.hidden = false;
+  achievementEl.classList.remove('show');
+  void achievementEl.offsetWidth; // (restart the slide-in)
+  achievementEl.classList.add('show');
+  sfx.ding();
+  clearTimeout(achievementHide);
+  achievementHide = setTimeout(() => { achievementEl.hidden = true; }, 4500);
+  updateTitleExtras();
+  if (params.has('report')) console.log(`[report] achievement: ${a.title}`);
+});
+
+// ---------- Chapter select (once you've finished a chapter) ----------
+const SELECT = [
+  {
+    n: 1, title: 'Chapter 1: The Infection', done: 'chapter1',
+    stages: [
+      [null, 'The morning'], ['TO_LOCKERS', 'Suit up'], ['TO_FREEZER', 'The delivery'], ['GET_VACUUM', 'The spill'],
+      ['CLEANUP', 'Clean up the goob'], ['SECURE', 'Bins in the freezer'], ['LOCK_FREEZER', 'Lock the freezer'],
+      ['GET_ANTIDOTE', 'The antidote'], ['CURE', 'The cure'], ['INVESTIGATE', 'Investigate'], ['ESCAPE', 'Get out'],
+    ],
+  },
+  {
+    n: 2, title: 'Chapter 2: The True Facility', done: 'chapter2',
+    stages: [
+      [null, 'The letter'], ['C2_INFILTRATE', 'The hidden elevator'], ['C2_KEYCARD', 'B3: the keycard'], ['C2_CONTROL', 'The control room'],
+      ['C2_CURE', 'Open the cells'], ['C2_FUSES', 'The fuses'], ['C2_WING', 'The isolation wing'], ['C2_ISOLATION', 'Free the isolated'],
+      ['C2_LEAVE', 'Everyone out'], ['C2_AFTER', 'You\'re not done'], ['C2_FIND', 'Find Victoria'], ['C2_LOCKDOWN', 'Lockdown'],
+      ['C2_KIM', 'Officer Kim'], ['C2_DEFEND', 'Hold the lobby'], ['C2_TRANSMITTERS', 'The transmitters'], ['C2_CLEANUP', 'The flood'],
+      ['C2_BLOB', 'Batch 8'], ['C2_EVIDENCE', 'The shredded records'], ['C2_HOSTAGES', 'The hostages'], ['C2_NIGHTSHIFT', 'The night shift'],
+      ['C2_ROOF', 'The roof'], ['C2_BOSS', 'Victoria\'s suit'], ['C2_CHASE', 'The chase'], ['C2_ESCORT', 'Lead them out'],
+      ['C2_DRIVE', 'The drive'], ['C2_GATE', 'The gate'], ['C2_CARGO', 'The cargo pods'], ['C2_CODE', 'The bunker code'],
+      ['C2_ABORT', 'Abort the launch'], ['C2_VALVES', 'The fuel valves'], ['C2_GANTRY', 'The gantry'], ['C2_FINAL', 'Mars 7'],
+    ],
+  },
+];
+function showSelect() {
+  const columns = document.getElementById('select-columns');
+  columns.innerHTML = '';
+  for (const c of SELECT) {
+    const col = document.createElement('div');
+    col.className = 'select-column';
+    const h = document.createElement('h3');
+    h.textContent = c.title;
+    col.appendChild(h);
+    if (!earned(c.done)) {
+      const p = document.createElement('p');
+      p.className = 'hint';
+      p.textContent = `Finish chapter ${c.n} to unlock it.`;
+      col.appendChild(p);
+    } else {
+      const list = document.createElement('div');
+      list.className = 'select-list';
+      c.stages.forEach(([stage, label], i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = `${i + 1}. ${label}`;
+        b.id = `select-${c.n}-${stage ?? 'START'}`;
+        b.addEventListener('click', () => {
+          startAudio();
+          sfx.ui();
+          confirmThen('select', () => newGame(c.n, stage));
+        });
+        list.appendChild(b);
+      });
+      col.appendChild(list);
+    }
+    columns.appendChild(col);
+  }
+  showScreen('select');
+}
+document.getElementById('menu-select').addEventListener('click', showSelect);
+document.getElementById('select-back').addEventListener('click', () => showScreen('title'));
 document.getElementById('menu-continue').addEventListener('click', () => {
   const saved = loadGame();
   chapter.start(saved?.chapter ?? 1);
@@ -464,6 +612,7 @@ function showFiles() {
   const list = document.getElementById('files-list');
   const found = chapter.files.filter((f) => f.found);
   document.getElementById('files-count').textContent = `${found.length} of ${chapter.files.length} found`;
+  document.getElementById('files-collect').textContent = collectiblesText();
   list.innerHTML = '';
   const titleEl = document.getElementById('files-reader-title');
   const bodyEl = document.getElementById('files-reader-body');
@@ -487,6 +636,19 @@ function showFiles() {
   state = 'files';
   if (document.pointerLockElement) document.exitPointerLock();
   showScreen('files');
+}
+
+// What else there is to find in this chapter (the files screen).
+function collectiblesText() {
+  const parts = [];
+  if (chapter.chapter === 1) {
+    parts.push(`Vacuum upgrades ${chapter.upgrades.filter((u) => u.taken).length}/${chapter.upgrades.length}`);
+  } else {
+    const extras = chapter.ch2.extras.filter((e) => e.kind !== 'badge');
+    parts.push(`Extras ${extras.filter((e) => e.taken).length}/${extras.length}`, `Badges ${chapter.ch2.badgesFound}/${chapter.ch2.extras.length - extras.length}`);
+  }
+  parts.push(`Achievements ${earnedCount()}/${ACHIEVEMENTS.length}`);
+  return parts.join(' · ');
 }
 
 function updateFilesButton() {
@@ -583,17 +745,43 @@ document.getElementById('menu-quit').addEventListener('click', () => {
   showScreen('quit');
 });
 
-// Arrow keys move between menu options; Enter/Space activate the focused one.
+// Arrow keys (or a gamepad's d-pad / left stick) move between menu options;
+// Enter/Space (or the A button) press the focused one, B goes back.
+function menuButtons() {
+  const screen = Object.values(screens).find((el) => !el.hidden);
+  return screen ? [...screen.querySelectorAll('button')].filter((b) => !b.hidden && !b.disabled && b.offsetParent) : [];
+}
+function moveFocus(step) {
+  const buttons = menuButtons();
+  if (!buttons.length) return;
+  const i = buttons.indexOf(document.activeElement);
+  const next = i < 0 ? 0 : i + step;
+  buttons[(next + buttons.length) % buttons.length].focus();
+}
 window.addEventListener('keydown', (e) => {
   if (state === 'playing' || !['ArrowUp', 'ArrowDown'].includes(e.code)) return;
-  const menu = Object.values(screens).find((el) => !el.hidden)?.querySelector('.menu');
-  if (!menu) return;
-  const buttons = [...menu.querySelectorAll('button')];
-  const i = buttons.indexOf(document.activeElement);
-  const next = e.code === 'ArrowDown' ? i + 1 : i - 1;
-  buttons[(next + buttons.length) % buttons.length].focus();
+  moveFocus(e.code === 'ArrowDown' ? 1 : -1);
   e.preventDefault();
 });
+let padWas = {};
+function pollGamepad() {
+  requestAnimationFrame(pollGamepad);
+  const pad = navigator.getGamepads?.().find(Boolean);
+  if (!pad || state === 'playing') {
+    padWas = {};
+    return;
+  }
+  const down = (i) => !!pad.buttons[i]?.pressed;
+  const y = pad.axes[1] ?? 0;
+  const now = { up: down(12) || y < -0.6, down: down(13) || y > 0.6, a: down(0), b: down(1) };
+  const pressed = (k) => now[k] && !padWas[k];
+  if (pressed('up')) moveFocus(-1);
+  if (pressed('down')) moveFocus(1);
+  if (pressed('a') && document.activeElement?.tagName === 'BUTTON') document.activeElement.click();
+  if (pressed('b')) menuButtons().find((b) => /-(back|no|resume)$/.test(b.id))?.click();
+  padWas = now;
+}
+pollGamepad();
 
 // ---------- Debug ----------
 // Backquote (`) toggles the readout. While it's on: N toggles noclip,
@@ -615,10 +803,16 @@ window.addEventListener('keydown', (e) => {
 //   ?nolock         act as if the mouse is captured (for automated testing)
 //   ?keys=KeyE:0,KeyW:2   after ?sim, tap E then hold W for 2 s (?after=N runs N s more)
 const params = new URLSearchParams(location.search);
+// ?perf: time each part of a frame (testing what's slow; see the report
+// after the simulation).
+const perfTotals = params.has('perf') ? {} : null;
+let perfFrames = 0;
 let debug = params.has('debug');
 const noLock = params.has('nolock');
 // ?god: guards and cameras never catch you, no suit damage (testing).
 if (params.has('god')) chapter.god = true;
+// ?earn=chapter1,chapter2: earn those achievements now (testing chapter select).
+for (const id of (params.get('earn') ?? '').split(',').filter(Boolean)) unlock(id);
 if (DIFFICULTIES[params.get('difficulty')]) {
   settings.difficulty = params.get('difficulty'); // for this visit only, not saved
   showDifficulty();
@@ -872,6 +1066,48 @@ async function runStartupSimulation() {
     params.delete('after');
   }
   await simulate(Number(params.get('after')) || 0);
+  if (perfTotals) {
+    const rows = Object.entries(perfTotals).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${(v / perfFrames).toFixed(2)}`);
+    console.log(`[report] perf ms per frame over ${perfFrames}: ${rows.join(', ')}`);
+    scene.updateMatrixWorld();
+    showStaticFor(camera.position);
+    gfx.render();
+    const t = performance.now();
+    for (let i = 0; i < 20; i++) gfx.render();
+    const ms = (performance.now() - t) / 20;
+    // (Count one whole frame: every pass, not just the last.)
+    gfx.renderer.info.autoReset = false;
+    gfx.renderer.info.reset();
+    gfx.render();
+    gfx.renderer.info.autoReset = true;
+    const info = gfx.renderer.info.render;
+    // Where the triangles are: by geometry type, and the biggest single meshes.
+    const byType = {};
+    const big = [];
+    scene.traverseVisible((m) => {
+      if (!m.isMesh || !m.geometry) return;
+      const g = m.geometry;
+      const tris = (g.index ? g.index.count : g.attributes.position.count) / 3 * (m.isInstancedMesh ? m.count : 1);
+      const key = g.type;
+      byType[key] = (byType[key] ?? 0) + tris;
+      if (!g.boundingBox) g.computeBoundingBox();
+      const bb = g.boundingBox;
+      const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+      big.push([`${m.name || m.parent?.name || mat?.name || mat?.type}:${g.type} y ${bb.min.y.toFixed(0)}..${bb.max.y.toFixed(0)} x ${bb.min.x.toFixed(0)}..${bb.max.x.toFixed(0)}${m.castShadow ? ' shadow' : ''}`, tris]);
+    });
+    const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => `${k} ${Math.round(v)}`).join(', ');
+    console.log(`[report] perf triangles by geometry: ${top(byType)}`);
+    let personMeshes = 0;
+    let shownPeople = 0;
+    for (const n of cast.all) {
+      if (!n.person.root.visible) continue;
+      shownPeople++;
+      n.person.root.traverseVisible((o) => { if (o.isMesh) personMeshes++; });
+    }
+    console.log(`[report] perf people: ${shownPeople} shown, ${personMeshes} meshes (${(personMeshes / Math.max(1, shownPeople)).toFixed(0)} each)`);
+    console.log(`[report] perf biggest meshes: ${big.sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => `${k} ${Math.round(v)}`).join(', ')}`);
+    console.log(`[report] perf render ${ms.toFixed(1)} ms (software, ${qualityName()}), ${info.calls} draw calls, ${info.triangles} triangles, ${scene.children.length} scene children, lights ${scene.getObjectsByProperty('isLight', true).length}`);
+  }
   // ?finish2=N: start chapter 2's ending and run N seconds of it (testing;
   // with ?stage=C2_LEAVE). ?badges: as if all five badges were found.
   if (params.has('finish2')) {
@@ -883,8 +1119,8 @@ async function runStartupSimulation() {
     const npc = cast.all.find((n) => n.name === params.get('report'));
     const open = world.doors.filter((d) => d.isOpen).map((d) => d.label);
     console.log(`[report] open doors: ${open.join(', ') || 'none'}; suit ${Math.ceil(player.suit)}%; you at ${player.pos.x.toFixed(2)}, ${player.pos.y.toFixed(2)}, ${player.pos.z.toFixed(2)} (${world.locationAt(player.pos)})`);
-    const bins = chapter.hauler.bins.map((b, i) => `${i}: y ${b.group.position.y.toFixed(2)}`).join(', ');
-    console.log(`[report] bins ${bins}; elevator car at y ${world.elevator.carY.toFixed(2)}`);
+    const bins = chapter.hauler.bins.map((b, i) => `${i}: ${b.group.position.x.toFixed(1)},${b.group.position.y.toFixed(1)},${b.group.position.z.toFixed(1)}${b.loaded ? ' loaded' : ''}${b === chapter.hauler.towed ? ' towed' : ''}`).join(', ');
+    console.log(`[report] bins ${bins}; elevator car at y ${world.elevator.carY.toFixed(2)} ${world.elevator.phase}`);
     const byFloor = {};
     for (const blob of goob.blobs.values()) {
       const id = chapter.areaOf(blob.node);
@@ -892,9 +1128,9 @@ async function runStartupSimulation() {
     }
     console.log(`[report] goob volume by area: ${JSON.stringify(byFloor)}`);
     console.log(`[report] elevator music level ${world.musicLevelAt(player.pos).toFixed(2)}`);
+    const mc = chapter.sidekick;
+    console.log(`[report] Marcy: ${mc.place} at ${mc.npc.pos.x.toFixed(1)}, ${mc.npc.pos.y.toFixed(1)}, ${mc.npc.pos.z.toFixed(1)} visible ${mc.npc.person.root.visible} suited ${!!mc.npc.person.suited}${mc.errand ? ` errand ${mc.errand.phase} ${mc.errand.t.toFixed(0)} s` : ''}${mc.waiting ? ' waiting' : ''}${mc.holding ? ' holding' : ''}`);
     if (chapter.chapter === 2) {
-      const mc = chapter.sidekick;
-      console.log(`[report] Marcy: ${mc.place} at ${mc.npc.pos.x.toFixed(1)}, ${mc.npc.pos.y.toFixed(1)}, ${mc.npc.pos.z.toFixed(1)} visible ${mc.npc.person.root.visible} suited ${!!mc.npc.person.suited}`);
       const gs = chapter.ch2.guards.filter((g) => g.active).map((g) => `${g.name}${g.soaked ? ' (soaked' + (g.curedNow ? ', cured' : '') + ')' : ''} at ${g.pos.x.toFixed(1)},${g.pos.z.toFixed(1)}${g.distraction ? ' distracted' : ''}${g.stagger > 0 ? ' staggered' : ''}${g.out > 0 ? ' out' : ''}`);
       console.log(`[report] guards: ${gs.join('; ') || 'none'}`);
       console.log(`[report] extras: ${chapter.ch2.extras.map((e) => `${e.kind}${e.taken ? ' taken' : ''}${e.shownNow ? '' : ' hidden'}`).join(', ')}; quiet ${!!player.quiet}; strength ${antidote.strength}`);
@@ -938,7 +1174,10 @@ async function runStartupSimulation() {
   // ?click=id1,id2 clicks buttons by id (for testing menus).
   for (const id of (params.get('click') ?? '').split(',').filter(Boolean)) {
     // Click the button itself, like a player would.
-    document.querySelector(`button#${id}`)?.click();
+    // (Title buttons are still disabled while it's loading.)
+    const button = document.querySelector(`button#${id}`);
+    if (button) button.disabled = false;
+    button?.click();
     console.log(`[click] ${id} -> state ${state}, visible screen: ${Object.keys(screens).find((k) => !screens[k].hidden) ?? 'none'}`);
     await simulate(0.2);
   }
@@ -959,16 +1198,59 @@ runStartupSimulation().then(() => {
   screens.title.removeAttribute('data-loading');
   document.getElementById('loading').hidden = true;
   for (const b of screens.title.querySelectorAll('.menu button')) b.disabled = false;
+  updateTitleExtras();
   clock.getDelta();
   gfx.renderer.setAnimationLoop(() => {
     const dt = clock.getDelta();
     step(Math.min(dt, 0.05));
     watchFrameRate(dt);
+    showStaticFor(camera.position);
     gfx.render();
     photo.capture(gfx.renderer.domElement);
     input.endFrame();
   });
 });
+
+// Skip drawing what you can't see from where the camera is: the basements
+// from above (see showStaticAround), and people on other floors or far away.
+// (Only their bodies: person.root.visible still says who's "there".) Photo
+// mode's camera can go anywhere: everything shows.
+const DRAW_PEOPLE_WITHIN = 45; // meters
+function showStaticFor(pos) {
+  const people = [...cast.all, ...chapter.ch2.wing.prisoners.map((q) => q.npc)];
+  if (photo.active || params.has('allfloors')) {
+    for (const m of world.staticMeshes) m.visible = true;
+    for (const n of people) n.person.body.visible = true;
+    return;
+  }
+  const room = world.roomAt(pos);
+  const shaft = !room || room.id.startsWith('stair');
+  const outside = !!room?.outdoor;
+  showStaticAround(world.staticMeshes, pos.y, { shaft });
+  const band = world.floorIndexAt(pos.y);
+  for (const n of people) {
+    const p = n.pos;
+    let on = Math.hypot(p.x - pos.x, p.z - pos.z) < DRAW_PEOPLE_WITHIN;
+    if (on) {
+      const theirs = world.floorIndexAt(p.y + 1);
+      // Another floor: only through the stairwell or the elevator, or from
+      // outside (through the windows), one floor up or down.
+      if (theirs !== band) on = (shaft || outside) && Math.abs(theirs - band) <= (outside ? 3 : 1);
+    }
+    n.person.body.visible = on;
+  }
+}
+
+// How much room echo where you are (see setReverb): stairwells ring, B3
+// and the big concrete spaces echo, carpeted offices and outdoors hardly.
+function reverbFor(room) {
+  if (!room || room.outdoor) return 0.03;
+  if (room.id.startsWith('stair')) return 0.6;
+  if (room.floorId === 'B3' || ['dock', 'hangar', 'depot', 'vats', 'freezer', 'pad'].includes(room.id)) return 0.42;
+  if (room.floor === 'tile') return 0.28;
+  if (room.floor === 'concrete' || room.floor === 'freezerFloor' || room.floor === 'linoleum') return 0.18;
+  return 0.06;
+}
 
 // Loops follow what's happening; footsteps follow the walk bob; infected moan
 // every so often (more often while chasing).
@@ -983,8 +1265,10 @@ function updateAudio(dt) {
   });
   // Elevator music, fading in and out as you step in and out of a car.
   setMusic(world.musicLevelAt(player.pos));
+  const room = world.roomAt(player.pos);
+  setReverb(reverbFor(room));
   const stepIndex = Math.floor(player.bob / Math.PI);
-  if (stepIndex !== lastStep && player.grounded) sfx.step(player.pos);
+  if (stepIndex !== lastStep && player.grounded) sfx.step(player.pos, room?.floor ?? 'concrete');
   lastStep = stepIndex;
   for (const npc of cast.all) {
     if (!npc.infected) continue;
@@ -996,7 +1280,16 @@ function updateAudio(dt) {
   }
 }
 
+function timed(name, fn) {
+  if (!perfTotals) return fn();
+  const t = performance.now();
+  const result = fn();
+  perfTotals[name] = (perfTotals[name] ?? 0) + performance.now() - t;
+  return result;
+}
+
 function step(dt) {
+  if (perfTotals) perfFrames++;
   // ?aimboss: keep the camera on the chapter 2 boss (testing the fight).
   const boss = chapter.ch2.part2.boss;
   if (params.has('aimboss') && boss.active) player.lookTarget = { x: boss.pos.x, y: boss.pos.y + 1.4, z: boss.pos.z };
@@ -1015,9 +1308,10 @@ function step(dt) {
       player.lookTarget = { x: next.x, y: next.y + 1.5, z: next.z };
     }
   }
-  // ?aimguard=Voss: keep the camera on that guard (testing).
-  const aimGuard = params.get('aimguard') && chapter.ch2.guards.find((g) => g.name.endsWith(params.get('aimguard')));
-  if (aimGuard?.active) player.lookTarget = { x: aimGuard.pos.x, y: aimGuard.pos.y + 1.3, z: aimGuard.pos.z };
+  // ?aimguard=Voss: keep the camera on that guard, or coworker (testing).
+  const aimName = params.get('aimguard');
+  const aimGuard = aimName && (chapter.ch2.guards.find((g) => g.active && g.name.endsWith(aimName)) ?? cast.all.find((n) => n.name === aimName));
+  if (aimGuard && !dialogue.active) player.lookTarget = { x: aimGuard.pos.x, y: aimGuard.pos.y + 1.3, z: aimGuard.pos.z };
   // ?aimletter: look at chapter 2's envelope (testing).
   if (params.has('aimletter') && chapter.ch2.letterProp.visible) player.lookTarget = chapter.ch2.letterProp.position.clone();
   if (params.has('holdshift')) input.keys.add('ShiftLeft');
@@ -1136,12 +1430,12 @@ function step(dt) {
     const worldDt = dt * chapter.timeScale;
     gameTime += worldDt;
     dialogue.update(dt, input);
-    player.update(dt, input, controlling);
-    world.update(worldDt, player);
-    cast.update(worldDt, player);
+    timed('player', () => player.update(dt, input, controlling));
+    timed('world', () => world.update(worldDt, player));
+    timed('cast', () => cast.update(worldDt, player));
     // Walking into people shoves them aside (the isolation wing's four too).
-    pushAside([...cast.all, ...chapter.ch2.wing.prisoners.map((q) => q.npc)], player, worldDt);
-    goob.update(worldDt, gameTime);
+    timed('pushAside', () => pushAside([...cast.all, ...chapter.ch2.wing.prisoners.map((q) => q.npc)], player, worldDt));
+    timed('goob', () => goob.update(worldDt, gameTime));
     camera.updateMatrixWorld();
     // No vacuuming or spraying with your hands full of bin.
     // (Or on the steering wheel: the vacuum's put away while you drive.)
@@ -1149,14 +1443,15 @@ function step(dt) {
     const handsFree = controlling && !chapter.hauler.carrying && !driving;
     viewmodel.scene.visible = !driving;
     // (The blast also knocks out chapter 2's guards.)
-    vacuum.update(dt, input, handsFree, camera, player, goob, [...cast.all, ...chapter.ch2.targets]);
-    antidote.update(dt, input, handsFree, camera, [...cast.all, ...chapter.ch2.targets], vacuum.nozzleWorld);
-    chapter.update(dt, input, controlling);
+    timed('vacuum', () => vacuum.update(dt, input, handsFree, camera, player, goob, [...cast.all, ...chapter.ch2.targets]));
+    timed('antidote', () => antidote.update(dt, input, handsFree, camera, [...cast.all, ...chapter.ch2.targets], vacuum.nozzleWorld));
+    timed('story', () => chapter.update(dt, input, controlling));
     fx.update(dt);
-    updateAudio(dt);
+    updateBursts(worldDt);
+    timed('audio', () => updateAudio(dt));
   }
   setMuted(state !== 'playing');
-  interactions.update(input, player, controlling);
+  timed('interactions', () => interactions.update(input, player, controlling));
 
   hud.setLocation(world.locationAt(player.pos));
   if (debug) {

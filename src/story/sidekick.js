@@ -1,5 +1,7 @@
+import { count } from '../core/achievements.js';
 import * as THREE from 'three';
 import { sfx } from '../core/sound.js';
+import { difficulty } from '../core/settings.js';
 
 // Marcy, your back-to-back desk neighbor ("technically I'm your emotional
 // support coworker"), comes along for chapter 1. She joins after Dale's
@@ -11,6 +13,17 @@ import { sfx } from '../core/sound.js';
 // own), and comes down to B3 with you for the rescue. The guards never notice
 // her (being forgettable is how she dodged the rotation), and she can make a
 // noise to turn the nearest guard away from you (distract: X).
+//
+// What else she does depends on the difficulty (settings.js, marcy): on
+// Easy, all of it; on Normal, banter, talk options and warnings; on Hard,
+// none of it.
+//   banter  she reacts to what you do (standing around, getting hit, a full
+//           tank, an upgrade, sneaking right past a guard)
+//   talk    talking to her offers options: a tip, a chat, wait here /
+//           follow me, and (Easy, while the bins go in) taking a bin
+//   warn    she calls out infected (or a guard) coming up behind you
+//   doors   she holds the elevator for you when you're heading for it
+//   bins    she wheels a biohazard bin to the freezer for you
 //
 // She's still one of the cast (so doors, crowds and talking all work as
 // usual); Chapter1 leaves her out of the outbreak and the cure count.
@@ -148,6 +161,76 @@ const FILE_LINES = [
   'Keep reading. I’ll keep watch. Ish.',
 ];
 
+// ---------- Reacting, talking, helping (by difficulty: see above) ----------
+const opts = () => difficulty().marcy ?? {};
+const BANTER = {
+  idle: [
+    'Are we... waiting for something? I can wait. I’m great at waiting.',
+    'Champ? You okay? You’ve been staring at that wall for a while.',
+    'I’ll just stand here and look heroic, then.',
+  ],
+  hit: [
+    'Ow! Are you okay? That looked like it hurt the suit.',
+    'Champ! Watch your back!',
+    'That’s going to leave a mark. On the suit. Hopefully only the suit.',
+    'Step back, blast, THEN spray. We talked about this.',
+  ],
+  full: [
+    'Tank’s full! Bin time.',
+    'That thing’s sloshing. Find a yellow bin.',
+    'Full tank. I’d offer to carry it but, you know. Goob.',
+  ],
+  upgrade: [
+    'Ooh, shiny. Look at you, all upgraded.',
+    'Finders keepers. That’s company policy now. I just made it company policy.',
+    'Nice find! I’m writing that down. I write everything down.',
+  ],
+  sneak: [
+    'Smooth. He didn’t even blink.',
+    'You walked right past him! I’m so proud I could scream. I won’t.',
+    'Ninja. Office ninja. Put it on a mug.',
+  ],
+};
+// Seconds before she says another line of the same kind.
+const BANTER_GAP = { idle: 60, hit: 14, full: 25, upgrade: 0, sneak: 25 };
+const IDLE_AFTER = 30; // seconds standing still before she says something
+
+const GREETS = ['What’s up?', 'Need something?', 'I’m listening. I’m always listening. That came out wrong.'];
+const ASK_TIP = 'Any tips?';
+const ASK_CHAT = 'How are you holding up?';
+const ASK_WAIT = 'Wait here.';
+const ASK_FOLLOW = 'Come on, follow me.';
+const ASK_BIN = 'Could you take a bin to the freezer?';
+// Small talk, a different topic each time.
+const CHAT = [
+  ['Honestly? Terrified. But in a fun way. Like a roller coaster made of goob.'],
+  ['Did you know Dale has a label maker? He labelled the label maker.', 'I keep thinking about that.'],
+  ['Kevin owes me twelve dollars. If he’s still green when we cure him, I’m adding interest.'],
+  ['I applied for Employee of the Month four times. Now I’m very, very glad I never won.'],
+  ['My plant is on my desk. Alone. In the dark. With the goob. I’m trying not to think about it.'],
+  ['When this is over, I’m taking a personal day. Maybe a personal year.'],
+  ['You know what the worst part is? I still have to do my timesheet for today.'],
+];
+const WAIT_LINE = 'I’ll be right here. Don’t forget me. People forget me.';
+const FOLLOW_LINE = 'Right behind you.';
+const BIN_LINE = 'One shopping cart of regret, coming up. I’ll meet you after.';
+const BIN_DONE = 'Bin’s in the freezer! Teamwork.';
+const BIN_GIVE_UP = 'That bin did NOT want to go in the freezer. It’s in now. Don’t ask.';
+const HOLD_LINE = 'I’ve got the elevator! Come on!';
+const BEHIND = [
+  (n) => `Behind you! ${n}!`,
+  (n) => `Champ, ${n}’s right behind you!`,
+  (n) => `Turn around! ${n}!`,
+];
+const GUARD_BEHIND = (n) => `Flashlight behind you! It’s ${n}!`;
+const WARN = { range: 6, guardRange: 9, same: 20 }; // same: seconds before warning about the same one again
+const HOLD = { range: 10, keep: 16, sprint: 7, most: 15 }; // meters from the doors: heading for it / gave up on it; her speed getting there; seconds she'll hold it
+const BIN = { timeout: 75, replan: 1, reach: 1.1, ahead: 0.85 };
+// Where she wheels a bin to: the middle of the freezer (1F loading dock).
+const FREEZER_SPOT = { x: 33.5, y: 0, z: 20.5 };
+// ... in through its door (the walking routes don't go inside it).
+const FREEZER_DOOR = { x: 29.6, y: 0, z: 20.5 };
+
 // ?report: log what she does (testing).
 const REPORT = new URLSearchParams(location.search).has('report');
 const tmpOrigin = new THREE.Vector3();
@@ -169,6 +252,26 @@ export class Sidekick {
     this.warnedSuit = false;
     this.warnedTough = false;
     this.side = 1; // which side of you she walks on (1 right, -1 left)
+    this.reactIn = {};
+    this.idleFor = 0;
+    this.wasFull = false;
+    this.nearGuards = new Map(); // guard -> highest suspicion while you were close
+    this.chatIndex = 0;
+    this.waiting = false;
+    this.errand = null; // { bin, phase: 'fetch' | 'push', t, replanIn }
+    this.holding = null; // the elevator she's holding for you
+    this.approaching = null; // ... or on her way to hold
+    this.heldFor = 0;
+    this.warnIn = 0;
+    this.warned = new Map(); // who she last warned you about -> when (seconds of play)
+    this.clock = 0;
+    // (She holds whichever elevator she's at: see watchElevators.)
+    for (const e of this.elevators) e.holdOpen = (el) => this.holding === el;
+  }
+
+  get elevators() {
+    const w = this.ch1.world;
+    return [w.elevator, w.secretElevator, w.gantryElevator].filter(Boolean);
   }
 
   // Is this the sidekick (left out of the outbreak and the cure)?
@@ -219,6 +322,9 @@ export class Sidekick {
     this.shoveIn = SHOVE.every;
     this.lastState = null;
     this.warnedTough = false;
+    this.waiting = false;
+    this.cancelErrand();
+    this.holding = null;
   }
 
   // Back to her desk (a new game, the ending, chapter 2).
@@ -226,6 +332,9 @@ export class Sidekick {
     this.place = null;
     if (!this.joined) return;
     this.joined = false;
+    this.cancelErrand();
+    this.holding = null;
+    this.waiting = false;
     this.npc.reset();
     this.npc.person.setSuited(false);
     this.hud.bark(null);
@@ -288,6 +397,10 @@ export class Sidekick {
     // A checkpoint loaded, or a retry: catch up with you.
     if (this.token !== this.ch1.token) {
       this.token = this.ch1.token;
+      this.cancelErrand();
+      this.waiting = false;
+      this.holding = null;
+      this.nearGuards.clear();
       if (this.lastState !== null) this.warp(this.slot());
     }
     npc.person.setSuited(this.player.suited);
@@ -297,8 +410,20 @@ export class Sidekick {
     this.watchSuit();
     this.watchTough();
     this.distractIn -= dt;
+    this.watchBanter(dt);
     if (this.ch1.busy) return;
     if (active && input?.wasPressed('KeyX') && this.ch1.chapter === 2) this.distract();
+    this.watchBack(dt);
+    if (this.errand) {
+      this.updateErrand(dt);
+      return;
+    }
+    if (this.watchElevators(dt)) return;
+    if (this.waiting) {
+      this.npc.path = null;
+      this.guard(dt);
+      return;
+    }
     this.follow(dt);
     this.guard(dt);
   }
@@ -332,6 +457,7 @@ export class Sidekick {
     const point = { x: best.pos.x + (ax / len) * DISTRACT.away, z: best.pos.z + (az / len) * DISTRACT.away };
     if (!best.distract(point)) return;
     this.distractIn = DISTRACT.every;
+    count('distract');
     sfx.keys();
     const name = best.name.replace(/^Guard /, '');
     this.say(DISTRACT_LINES[Math.floor(Math.random() * DISTRACT_LINES.length)](name), true);
@@ -382,6 +508,331 @@ export class Sidekick {
     this.barkIn = BARK_GAP;
     this.hud.bark(NAME, text, story ? 4.5 : 3);
     if (REPORT) console.log(`[report] Marcy says: ${text}`);
+  }
+
+  // ---------- Reacting ----------
+
+  // Something happened (kind: a BANTER key). On Easy and Normal.
+  react(kind) {
+    if (!opts().banter || !this.joined || this.place !== 'follow') return;
+    if ((this.reactIn[kind] ?? 0) > 0) return;
+    const lines = BANTER[kind];
+    this.reactIn[kind] = BANTER_GAP[kind] ?? 20;
+    this.say(lines[Math.floor(Math.random() * lines.length)], kind === 'upgrade');
+  }
+
+  // Standing around, a full tank, slipping past a guard.
+  watchBanter(dt) {
+    for (const k of Object.keys(this.reactIn)) this.reactIn[k] -= dt;
+    if (!opts().banter) return;
+    const still = this.player.vel.lengthSq() < 0.04 && !this.dialogue.active && !this.ch1.busy && !this.ch1.reader?.active;
+    this.idleFor = still ? this.idleFor + dt : 0;
+    if (this.idleFor > IDLE_AFTER) {
+      this.idleFor = 0;
+      this.react('idle');
+    }
+    const vac = this.ch1.vacuum;
+    const full = !!vac?.equipped && vac.full;
+    if (full && !this.wasFull) this.react('full');
+    this.wasFull = full;
+    // Close to a guard (chapter 2) and away again without him noticing much.
+    if (this.ch1.chapter !== 2) return;
+    const p = this.player.pos;
+    for (const g of this.ch1.ch2.guards) {
+      if (!g.active || g.out > 0 || g.curedNow || Math.abs(g.pos.y - p.y) > 2) {
+        this.nearGuards.delete(g);
+        continue;
+      }
+      const d = Math.hypot(g.pos.x - p.x, g.pos.z - p.z);
+      if (d < 3.5) this.nearGuards.set(g, Math.max(this.nearGuards.get(g) ?? 0, g.suspicion));
+      else if (d > 6 && this.nearGuards.has(g)) {
+        if (this.nearGuards.get(g) < 0.5) this.react('sneak');
+        this.nearGuards.delete(g);
+      }
+    }
+  }
+
+  // Infected (or a guard who's onto you) coming up behind you.
+  watchBack(dt) {
+    this.warnIn -= dt;
+    this.clock += dt;
+    if (!opts().warn || this.warnIn > 0) return;
+    const fresh = (o) => this.clock - (this.warned.get(o) ?? -Infinity) > WARN.same;
+    const p = this.player.pos;
+    const fx = -Math.sin(this.player.yaw);
+    const fz = -Math.cos(this.player.yaw);
+    const behind = (o, range) => {
+      const dx = o.pos.x - p.x;
+      const dz = o.pos.z - p.z;
+      const d = Math.hypot(dx, dz);
+      return Math.abs(o.pos.y - p.y) < 1 && d < range && d > 0.3 && (dx * fx + dz * fz) / d < -0.2;
+    };
+    if (this.ch1.hostile) {
+      for (const o of this.cast.all) {
+        if (!o.infected || !o.person.root.visible || !o.brain) continue;
+        if (o.brain.state !== 'chase' && o.brain.state !== 'windup') continue;
+        if (!behind(o, WARN.range) || !fresh(o)) continue;
+        this.warnIn = opts().warnEvery;
+        this.warned.set(o, this.clock);
+        this.say(BEHIND[Math.floor(Math.random() * BEHIND.length)](o.name), true);
+        if (REPORT) console.log(`[report] Marcy warns: ${o.name} behind you`);
+        return;
+      }
+    }
+    if (this.ch1.chapter === 2) {
+      for (const g of this.ch1.ch2.guards) {
+        if (!g.active || g.out > 0 || g.curedNow || g.suspicion < 0.25 || !behind(g, WARN.guardRange) || !fresh(g)) continue;
+        this.warnIn = opts().warnEvery;
+        this.warned.set(g, this.clock);
+        this.say(GUARD_BEHIND(g.name.replace(/^Guard /, '')), true);
+        if (REPORT) console.log(`[report] Marcy warns: ${g.name} behind you`);
+        return;
+      }
+    }
+  }
+
+  // ---------- Talking (Easy and Normal) ----------
+
+  canTalk() {
+    return !!opts().talk && this.joined && this.place === 'follow' && !this.errand;
+  }
+
+  async talk() {
+    const npc = this.npc;
+    const ch1 = this.ch1;
+    const token = ch1.token;
+    npc.talking = true;
+    npc.path = null;
+    this.player.lookTarget = npc.headPoint;
+    const asks = [ASK_TIP, ASK_CHAT, this.waiting ? ASK_FOLLOW : ASK_WAIT];
+    const bin = opts().bins && ch1.state === 'SECURE' ? this.binToTake() : null;
+    if (bin) asks.push(ASK_BIN);
+    const greet = GREETS[Math.floor(Math.random() * GREETS.length)];
+    const pick = await this.dialogue.play([{ speaker: NAME, text: greet }], asks);
+    if (token !== ch1.token) return;
+    const ask = asks[pick];
+    let reply;
+    if (ask === ASK_TIP) reply = [npc.nextLine()];
+    else if (ask === ASK_CHAT) reply = CHAT[this.chatIndex++ % CHAT.length];
+    else if (ask === ASK_WAIT) {
+      this.waiting = true;
+      reply = [WAIT_LINE];
+    } else if (ask === ASK_FOLLOW) {
+      this.waiting = false;
+      reply = [FOLLOW_LINE];
+    } else if (ask === ASK_BIN) {
+      reply = [BIN_LINE];
+    }
+    await this.dialogue.play(reply.map((text) => ({ speaker: NAME, text })));
+    if (token !== ch1.token) return;
+    npc.talking = false;
+    this.player.lookTarget = null;
+    if (ask === ASK_BIN) this.startErrand(bin);
+    if (REPORT) console.log(`[report] Marcy talk: ${ask}${this.waiting ? ' (waiting)' : ''}`);
+  }
+
+  // ---------- Taking a bin to the freezer (Easy) ----------
+
+  // The nearest bin that still needs to go in (not one you're pushing).
+  binToTake() {
+    const h = this.ch1.hauler;
+    const me = this.npc.pos;
+    let best = null;
+    let bestD = Infinity;
+    for (const b of h.bins) {
+      if (b.loaded || b === h.carried || b === h.towed) continue;
+      const p = b.group.position;
+      const d = Math.hypot(p.x - me.x, p.z - me.z) + Math.abs(p.y - me.y) * 6;
+      if (d < bestD) {
+        bestD = d;
+        best = b;
+      }
+    }
+    return best;
+  }
+
+  startErrand(bin) {
+    if (!bin) return;
+    this.waiting = false;
+    this.errand = { bin, phase: 'fetch', t: 0, replanIn: 0 };
+    this.npc.speed = JOG;
+    if (REPORT) console.log(`[report] Marcy fetches a bin at ${bin.group.position.x.toFixed(1)}, ${bin.group.position.y.toFixed(1)}, ${bin.group.position.z.toFixed(1)}`);
+  }
+
+  cancelErrand() {
+    const e = this.errand;
+    if (!e) return;
+    this.errand = null;
+    const h = this.ch1.hauler;
+    if (h.towed === e.bin) {
+      h.towed = null;
+      const p = e.bin.group.position;
+      if (!e.bin.loaded) h.place(e.bin, p.x, p.y, p.z);
+    }
+  }
+
+  // Along the walking routes to target, then on through `then` (points).
+  walkTo(target, then = []) {
+    const npc = this.npc;
+    const nav = npc.env?.nav;
+    const route = nav ? nav.path(nav.nearest(npc.pos), nav.nearest(target), true) ?? [] : [];
+    // (No route to another floor: don't wander off in a straight line.)
+    if (!route.length && Math.abs(target.y - npc.pos.y) > 1) return;
+    npc.walkPath([...route.slice(1), target, ...then]);
+  }
+
+  updateErrand(dt) {
+    const e = this.errand;
+    const npc = this.npc;
+    const h = this.ch1.hauler;
+    const bin = e.bin;
+    e.t += dt;
+    // You took it yourself, or it's in already.
+    if (bin.loaded || h.carried === bin || this.ch1.state !== 'SECURE') {
+      this.cancelErrand();
+      return;
+    }
+    // Stuck somewhere: it goes in anyway (out of sight is out of mind).
+    if (e.t > BIN.timeout) {
+      h.towed = null;
+      this.errand = null;
+      h.load(bin);
+      this.say(BIN_GIVE_UP, true);
+      this.warp(this.slot());
+      if (REPORT) console.log('[report] Marcy gave up and loaded the bin');
+      return;
+    }
+    npc.speed = e.phase === 'fetch' ? JOG : WALK;
+    const bp = bin.group.position;
+    // Between floors: she takes the main elevator (the walking routes stay
+    // on one floor), so from its landing she comes out on the floor she wants.
+    if (e.landing && Math.hypot(npc.pos.x - e.landing.x, npc.pos.z - e.landing.z) < 0.9) {
+      const to = this.landingAt(e.landing.toY);
+      e.landing = null;
+      e.replanIn = 0;
+      this.warp(to);
+      if (e.phase === 'push') {
+        bp.set(to.x, to.y, to.z - BIN.ahead);
+      }
+      return;
+    }
+    if (e.phase === 'fetch') {
+      const near = Math.abs(bp.y - npc.pos.y) < 1 && Math.hypot(bp.x - npc.pos.x, bp.z - npc.pos.z) < BIN.reach;
+      if (near) {
+        e.phase = 'push';
+        e.replanIn = 0;
+        h.towed = bin;
+        bin.collider.enabled = false;
+        sfx.bin(bp);
+      } else {
+        e.replanIn -= dt;
+        if (!npc.path && e.replanIn <= 0) {
+          e.replanIn = BIN.replan;
+          this.travel(e, { x: bp.x, y: bp.y, z: bp.z });
+        }
+        return;
+      }
+    }
+    // Pushing: it rolls along in front of her.
+    const fx = Math.sin(npc.yaw);
+    const fz = Math.cos(npc.yaw);
+    bp.x += (npc.pos.x + fx * BIN.ahead - bp.x) * Math.min(1, dt * 12);
+    bp.z += (npc.pos.z + fz * BIN.ahead - bp.z) * Math.min(1, dt * 12);
+    bp.y = npc.pos.y;
+    bin.group.rotation.y += dt * 1.5;
+    if (h.inFreezer(bp)) {
+      h.towed = null;
+      this.errand = null;
+      h.load(bin);
+      this.say(BIN_DONE, true);
+      if (REPORT) console.log('[report] Marcy loaded a bin');
+      return;
+    }
+    e.replanIn -= dt;
+    if (!npc.path && e.replanIn <= 0) {
+      e.replanIn = BIN.replan;
+      this.travel(e, FREEZER_DOOR, [FREEZER_SPOT]);
+    }
+  }
+
+  // Where you wait for the main elevator, on the floor at height y.
+  landingAt(y) {
+    const el = this.ch1.world.elevator;
+    let fy = el.floors[0];
+    for (const f of el.floors) if (Math.abs(f - y) < Math.abs(fy - y)) fy = f;
+    const { doorAt, doorZ, z0, z1 } = el.def;
+    const out = Math.abs(doorZ - z0) < Math.abs(doorZ - z1) ? -1 : 1;
+    return new THREE.Vector3(doorAt, fy, doorZ + out * 1.1);
+  }
+
+  // Walk to target: straight there on this floor, or by the elevator.
+  travel(e, target, then = []) {
+    const npc = this.npc;
+    if (Math.abs(target.y - npc.pos.y) < 1) {
+      e.landing = null;
+      this.walkTo(target, then);
+      return;
+    }
+    const here = this.landingAt(npc.pos.y);
+    e.landing = { x: here.x, z: here.z, toY: target.y };
+    this.walkTo(here);
+  }
+
+  // ---------- Holding the elevator (Easy) ----------
+
+  // Heading for an elevator that's open (or opening) on your floor? She gets
+  // into its doorway first and holds it until you're in. True while she's
+  // on it (so she doesn't follow).
+  watchElevators(dt) {
+    if (!opts().doors || this.waiting) {
+      this.holding = null;
+      this.approaching = null;
+      return false;
+    }
+    const p = this.player.pos;
+    const v = this.player.vel;
+    const speed = Math.hypot(v.x, v.z);
+    let best = null;
+    for (const e of this.elevators) {
+      if (e.phase === 'moving' || e.phase === 'closed' || e.locked || e.jammed) continue;
+      const fy = e.floors[e.current];
+      if (Math.abs(p.y - fy) > 1 || Math.abs(this.npc.pos.y - fy) > 1) continue;
+      const { x0, x1, z0, z1, doorAt, doorZ } = e.def;
+      if (p.x > x0 && p.x < x1 && p.z > z0 && p.z < z1) continue; // (you're in)
+      const out = Math.abs(doorZ - z0) < Math.abs(doorZ - z1) ? -1 : 1;
+      const door = { x: doorAt, z: doorZ + out * 0.9 };
+      const dx = door.x - p.x;
+      const dz = door.z - p.z;
+      const d = Math.hypot(dx, dz);
+      const heading = speed > 0.5 && (dx * v.x + dz * v.z) / (d * speed) > 0.7;
+      const keep = (this.holding === e || this.approaching === e) && d < HOLD.keep && this.heldFor < HOLD.most;
+      if (!keep && !(heading && d < HOLD.range)) continue;
+      best = { e, fy, spot: { x: doorAt + 0.45, y: fy, z: doorZ - out * 0.3 } };
+    }
+    if (!best) {
+      if (this.holding || this.approaching) this.npc.path = null;
+      this.holding = null;
+      this.approaching = null;
+      this.heldFor = 0;
+      return false;
+    }
+    const npc = this.npc;
+    const d = Math.hypot(npc.pos.x - best.spot.x, npc.pos.z - best.spot.z);
+    this.heldFor += dt;
+    if (d < 0.5) {
+      if (this.holding !== best.e) {
+        this.holding = best.e;
+        this.say(HOLD_LINE, true);
+        if (REPORT) console.log('[report] Marcy holds the elevator');
+      }
+      npc.path = null;
+      return true;
+    }
+    npc.speed = HOLD.sprint;
+    // (Dropping whatever path she was on: straight for the doors.)
+    if (this.approaching !== best.e || !npc.path) this.walkTo(best.spot);
+    this.approaching = best.e;
+    return true;
   }
 
   // ---------- Following ----------

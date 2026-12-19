@@ -58,6 +58,10 @@
     </div>
   </div>
   <div id="flash"></div>
+  <!-- Hit: the screen edges flash red (see ScreenFx.hurt). -->
+  <div id="hurt"></div>
+  <!-- An achievement earned (see core/achievements.js). -->
+  <div id="achievement" hidden><span class="achievement-kicker">Achievement unlocked</span><b id="achievement-title"></b><span id="achievement-text"></span></div>
   <div id="alarm" hidden></div>
   <!-- After chapter 2's credits: it isn't over (see story/chapter2.js). -->
   <div id="notdone" class="notdone" hidden><p>You're not done.</p></div>
@@ -100,6 +104,8 @@
       <button id="menu-continue" type="button" hidden>Continue</button>
       <button id="menu-play" type="button" disabled>Play Chapter 1: The Infection</button>
       <button id="menu-play2" type="button" disabled>Play Chapter 2: The True Facility</button>
+      <button id="menu-select" type="button" disabled hidden>Chapter select</button>
+      <button id="menu-achievements" type="button" disabled>Achievements</button>
       <button id="menu-difficulty" type="button" disabled>Difficulty: Normal</button>
       <button id="menu-quality" type="button" disabled>Graphics: Auto</button>
       <button id="menu-volume" type="button" disabled>Volume: 75%</button>
@@ -126,6 +132,7 @@
   <section id="files" class="screen dim-screen files-screen" hidden>
     <h2>Files</h2>
     <p class="hint" id="files-count"></p>
+    <p class="hint files-collect" id="files-collect"></p>
     <div class="files-layout">
       <nav class="menu files-list" id="files-list" aria-label="Found files"></nav>
       <article class="files-reader" id="files-reader">
@@ -145,6 +152,33 @@
     <nav class="menu" aria-label="Controls">
       <button id="controls-reset" type="button">Reset to defaults</button>
       <button id="controls-back" type="button">Back</button>
+    </nav>
+  </section>
+
+  <section id="achievements" class="screen dim-screen achievements-screen" hidden>
+    <h2>Achievements</h2>
+    <p class="hint" id="achievements-count"></p>
+    <ul class="achievement-list" id="achievement-list"></ul>
+    <nav class="menu" aria-label="Achievements">
+      <button id="achievements-back" type="button">Back</button>
+    </nav>
+  </section>
+
+  <section id="select" class="screen dim-screen select-screen" hidden>
+    <h2>Chapter select</h2>
+    <p class="hint">Start from any point of a chapter you've finished.</p>
+    <div class="select-columns" id="select-columns"></div>
+    <nav class="menu" aria-label="Chapter select">
+      <button id="select-back" type="button">Back</button>
+    </nav>
+  </section>
+
+  <section id="confirm" class="screen dim-screen" hidden>
+    <h2 id="confirm-heading">Start over?</h2>
+    <p id="confirm-text"></p>
+    <nav class="menu" aria-label="Confirm">
+      <button id="confirm-yes" type="button">Start</button>
+      <button id="confirm-no" type="button">Cancel</button>
     </nav>
   </section>
 

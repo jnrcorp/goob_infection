@@ -5,14 +5,40 @@ import { shadowMaterials, boxShadowGeometry } from '../render/shadows.js';
 
 const SHADOW = '__shadow';
 const FLOOR_LEVELS = [-12, -4, 0, 4, 8, 12];
+// Merged pieces are split into zones: B3, B1, the building above ground,
+// and the launch site (east of SITE_X) in SITE_CHUNK-meter strips. The
+// camera skips a zone that's out of view, and showStaticAround hides the
+// basements when you can't possibly see them (a few big zones, so the
+// number of draw calls stays about the same).
+const SITE_X = 40;
+const SITE_CHUNK = 30;
+
+// Which floor (index into FLOOR_LEVELS) height y belongs to: 0 B3, 1 B1,
+// 2 1F, 3 2F, 4 3F, 5 the roof.
+export function floorBand(y) {
+  let band = 0;
+  FLOOR_LEVELS.forEach((f, i) => { if (y >= f - 0.6) band = i; });
+  return band;
+}
+
+function zoneOf(bb) {
+  const cx = (bb.min.x + bb.max.x) / 2;
+  if (cx >= SITE_X) return `site${Math.floor((cx - SITE_X) / SITE_CHUNK)}`;
+  const hi = floorBand(bb.max.y - 0.05);
+  if (hi === 0) return 'B3';
+  if (hi === 1) return 'B1';
+  return 'up';
+}
 
 // Collects static boxes and planes, adds their colliders, and merges all
-// geometry that shares a material into one mesh (a few draw calls total).
+// geometry that shares a material (in the same zone) into one mesh.
 export class StaticBuilder {
   constructor(materials, collision) {
     this.materials = materials;
     this.collision = collision;
     this.buckets = new Map();
+    // The merged meshes, with userData.zone: see showStaticAround.
+    this.meshes = [];
     // Every visible box and plane, for debug checks (see debugOverlaps.js).
     this.records = [];
   }
@@ -84,12 +110,15 @@ export class StaticBuilder {
   }
 
   add(mat, geometry) {
-    if (!this.buckets.has(mat)) this.buckets.set(mat, []);
-    this.buckets.get(mat).push(geometry);
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const zone = zoneOf(geometry.boundingBox);
+    const key = `${mat}|${zone}`;
+    if (!this.buckets.has(key)) this.buckets.set(key, { mat, zone, list: [] });
+    this.buckets.get(key).list.push(geometry);
   }
 
   finish(scene) {
-    for (const [mat, list] of this.buckets) {
+    for (const { mat, zone, list } of this.buckets.values()) {
       // Rounded boxes come without an index; everything merged together
       // has to match.
       const geometries = list.some((g) => !g.index) ? list.map((g) => (g.index ? g.toNonIndexed() : g)) : list;
@@ -102,9 +131,27 @@ export class StaticBuilder {
       const solid = mat !== SHADOW && mat !== 'glass';
       mesh.castShadow = solid;
       mesh.receiveShadow = solid;
+      mesh.userData.zone = zone;
+      merged.computeBoundingSphere();
       scene.add(mesh);
+      this.meshes.push(mesh);
     }
     this.buckets.clear();
+  }
+}
+
+// B3 can only be seen from B3 (and B1, down the stairs or the hidden
+// shaft); B1 only from the basements and 1F (down the stairs). From B3,
+// nothing above B1 can be seen. (shaft: in a stairwell or an elevator.)
+export function showStaticAround(meshes, y, { shaft }) {
+  const band = floorBand(y);
+  for (const m of meshes) {
+    const zone = m.userData.zone;
+    let on = true;
+    if (zone === 'B3') on = band <= 1;
+    else if (zone === 'B1') on = band <= 2;
+    else if (band === 0 && !shaft) on = false; // (above ground, and the site)
+    m.visible = on;
   }
 }
 
