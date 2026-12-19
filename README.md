@@ -51,7 +51,11 @@ WASD move, mouse look, E interact, Shift run, Space jump, Esc pause. With the va
 
 The title screen has Continue (the autosave), Difficulty and Settings.
 
-The Settings screen (title or pause menu) has volume, with music and sound effects mixed separately, look sensitivity, invert look, field of view, graphics and touch controls. Click a row or press ← → on it; each change is saved and applies at once (`src/core/settings.js`; the screen is `SETTING_ROWS` in `src/main.js`).
+The Settings screen (title or pause menu) has volume, with music and sound effects mixed separately, look sensitivity, invert look, field of view, graphics, the speedrun timer and touch controls. Click a row or press ← → on it; each change is saved and applies at once (`src/core/settings.js`; the screen is `SETTING_ROWS` in `src/main.js`).
+
+### Speedrun timer
+
+Settings → Speedrun timer puts a clock at the top of the screen. It counts real time while you're playing (not paused or in menus), and the autosave keeps it, so Continue picks the run up. The end of a chapter shows your time; a run started from the chapter's beginning on one difficulty the whole way can set a best time, kept per chapter and difficulty and listed on the title screen. A run that can't (started from a later stage in chapter select, or continued after changing the difficulty) shows its timer dimmed. It's in `src/core/speedrun.js`.
 
 ### Phones and tablets
 
@@ -100,7 +104,7 @@ Polish: hits make the screen edges glow red and knock your view, and a cure send
   - `?chapter=2` starts chapter 2; `?stage=C2_INFILTRATE`, `C2_RIDE`, `C2_KEYCARD`, `C2_CONTROL`, `C2_CURE`, `C2_FUSES`, `C2_WING`, `C2_ISOLATION`, `C2_LEAVE`, `C2_AFTER` (the post-credits part), `C2_FIND`, `C2_LOCKDOWN`, `C2_KIM`, `C2_DEFEND`, `C2_TRANSMITTERS`, `C2_CLEANUP`, `C2_BLOB`, `C2_EVIDENCE`, `C2_HOSTAGES`, `C2_NIGHTSHIFT`, `C2_ROOF`, `C2_BOSS`, `C2_CHASE`, `C2_ESCORT`, `C2_DRIVE`, `C2_GATE`, `C2_CARGO`, `C2_CODE`, `C2_ABORT`, `C2_VALVES`, `C2_GANTRY` or `C2_FINAL` skip to a chapter 2 stage. `?secretto=0|1` sends the hidden elevator to B3 or B1, `?gantryto=0|1` sends the launch site's gantry lift down or up, `?escortdone` finishes the escort at once, `?unseen` stops guards noticing you, and `?carat=x,z,degrees` also works for the launch site drive.
   - `?aimboss` keeps the camera on the chapter 2 boss (to script fights); `?autochase` steers along the nav graph after Victoria in the chase and `?holdshift` runs; `?routes` logs walking distances between part 2's objectives.
   - `?aimguard=Voss` keeps the camera on that chapter 2 guard (or coworker, by name), and `?aimletter` on chapter 2's envelope; `?god` starts with the god-mode cheat on (guards never catch you); `?finish2=N` starts chapter 2's ending and runs N seconds of it (with `?badges`, as if all five badges were found).
-  - `?earn=chapter1,chapter2` earns those achievements (testing chapter select); `?perf` logs how long each part of a frame takes, draw calls and triangles (run it in real time, not with a virtual-time budget); `?allfloors` draws everything (no skipping floors or people); `?touch` turns the touch controls on; `?probe` puts `window.goobProbe` (player, input, settings, goob...) on the page for test scripts.
+  - `?earn=chapter1,chapter2` earns those achievements (testing chapter select); `?perf` logs how long each part of a frame takes, draw calls and triangles (run it in real time, not with a virtual-time budget); `?allfloors` draws everything (no skipping floors or people); `?touch` turns the touch controls on; `?probe` puts `window.goobProbe` (player, input, settings, goob, endChapter...) on the page for test scripts.
   - `?finale=news` plays just the ending's news bulletin and credits.
   - `?npcat=Hank,x,y,z[,yaw]` places a coworker, facing yaw degrees (testing). Repeat it to place several; `?npcfreeze` keeps them still, and `?crowd=N,x,y,z` stacks N coworkers on one spot.
   - `?sim=seconds` fast-forwards the game at load.
@@ -114,6 +118,8 @@ Polish: hits make the screen edges glow red and knock your view, and a cure send
 ## Tuning the look
 
 Graphics presets (Low / Medium / High) are in `src/render/quality.js`: render scale, texture size, light count, shadows, bloom and anti-aliasing. Settings → Graphics picks one (Auto guesses from your GPU, and drops a level if play runs under 40 fps). `?quality=low` (or `medium`, `high`) forces one for this visit, and `?shadows=none` (or `sun`, `all`) overrides its sun shadows; headless tests should use `?quality=low`.
+
+Sound is all synthesized (`src/core/sound.js`). The vacuum spins up and down, and when goob is going in its air muffles, the motor strains higher and the hose gurgles (`setVacuum`). Infected coworkers groan through sliding vowel formants with goob gurgling in their throats, shorter and rising when they're chasing you. Goob within a few meters bubbles now and then. Every 5 to 15 seconds something happens somewhere around you: the building creaks, a pipe knocks, a vent gusts, something heavy thuds far off, and during an outbreak a moan or bubbling carries from a room away; outdoors there's wind, birds and the odd distant car (`updateAmbience`).
 
 Goob (`src/goob/goobMaterial.js`) is glossy, with darker veins drifting through it, a glowing rim and a wobble that swells and ripples. Goob on walls and ceilings drips (`drawDrip` in `src/goob/goobSystem.js`), and ceiling drips let go of drops that fall to the floor. Vacuuming flings droplets up before the suction pulls them into the nozzle, stretched along the way they fly.
 

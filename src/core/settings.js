@@ -55,10 +55,10 @@ function load() {
   // volume: master; music (elevator music, news) and effects (everything
   // else) mix under it. look: mouse / touch look sensitivity (1 = normal).
   // fov: the camera's vertical field of view, in degrees. touch: on-screen
-  // controls ('auto': on touch screens).
+  // controls ('auto': on touch screens). timer: the speedrun timer.
   const defaults = {
     difficulty: 'normal', volume: 0.75, music: 1, effects: 1, quality: 'auto',
-    look: 1, invertY: false, fov: 70, touch: 'auto',
+    look: 1, invertY: false, fov: 70, touch: 'auto', timer: false,
   };
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
@@ -71,6 +71,7 @@ function load() {
     merged.effects = clampNumber(merged.effects, 0, 1, 1);
     merged.volume = clampNumber(merged.volume, 0, 1, 0.75);
     merged.invertY = !!merged.invertY;
+    merged.timer = !!merged.timer;
     if (!['auto', 'on', 'off'].includes(merged.touch)) merged.touch = 'auto';
     return merged;
   } catch {

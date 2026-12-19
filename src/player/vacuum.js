@@ -28,6 +28,8 @@ export class Vacuum {
     this.equipped = false;
     this.tank = 0;
     this.sucking = false;
+    // How much goob is going in right now, 0 to 1 (for the motor's sound).
+    this.load = 0;
     this.noisy = 0; // seconds the vacuum stays audible to infected after use
     this.cooldown = 0;
     this.nozzleWorld = new THREE.Vector3(); // where sucked-up goob flies to
@@ -115,6 +117,7 @@ export class Vacuum {
         camera.position, forward, this.range, Math.cos(THREE.MathUtils.degToRad(VACUUM.coneDegrees)),
         this.rate, dt, this.infinite ? Infinity : this.capacity - this.tank, this.nozzleWorld,
       );
+      this.load += ((removed > 0 ? 1 : 0) - this.load) * Math.min(1, dt * 8);
       // An infinite tank (debug) never fills, so never needs emptying.
       if (!this.infinite) this.tank = Math.min(this.capacity, this.tank + removed);
       // Just filled up: a slurp (and whoever's listening hears about it).
@@ -124,6 +127,7 @@ export class Vacuum {
       }
     }
 
+    if (!this.sucking) this.load = 0;
     this.viewmodel.updateVacuum(dt, {
       tankLevel: this.tank / this.capacity,
       sucking: this.sucking,

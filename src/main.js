@@ -23,9 +23,10 @@ import { Input } from './core/input.js';
 import { TouchControls, touchScreen } from './ui/touchControls.js';
 import { ACTIONS, RESERVED, bind, resetBindings, keyName, keyOf, keyboardKeyOf, setTouchNames } from './core/bindings.js';
 import { DIFFICULTIES, settings, saveSettings, difficulty } from './core/settings.js';
-import { startAudio, setVolume, setMix, setMuted, setListener, setLoops, setMusic, setReverb, sfx } from './core/sound.js';
+import { startAudio, setVolume, setMix, setMuted, setListener, setLoops, setMusic, setReverb, setVacuum, updateAmbience, sfx } from './core/sound.js';
 import { ACHIEVEMENTS, onAchievement, unlock, earned, earnedCount, progress } from './core/achievements.js';
 import { saveGame, loadGame, clearSave } from './core/save.js';
+import { run, startRun, resumeRun, runSnapshot, tickRun, finishRun, bestTimes, formatTime } from './core/speedrun.js';
 import { Hud } from './ui/hud.js';
 import { Dialogue } from './ui/dialogue.js';
 import { Reader } from './ui/reader.js';
@@ -202,7 +203,8 @@ scene.traverse((o) => {
   o.receiveShadow = true;
 });
 // Every checkpoint is also the autosave.
-chapter.onCheckpoint = (checkpoint) => saveGame(checkpoint);
+// (The autosave keeps the speedrun timer too.)
+chapter.onCheckpoint = (checkpoint) => saveGame({ ...checkpoint, run: runSnapshot() });
 // The automatic front doors open for people walking about (cured, or not
 // infected), and for the infected only where they can open doors (Hard).
 world.doorSensors = () => [...cast.all, ...chapter.ch2.wing.prisoners.map((q) => q.npc)].filter((n) => n.person.root.visible
@@ -260,6 +262,18 @@ function goToTitle() {
 function updateTitleExtras() {
   document.getElementById('menu-achievements').textContent = `Achievements (${earnedCount()}/${ACHIEVEMENTS.length})`;
   document.getElementById('menu-select').hidden = !earned('chapter1') && !earned('chapter2');
+  // Best times, per chapter: each difficulty that has one.
+  const times = bestTimes();
+  const parts = [];
+  for (const n of [1, 2]) {
+    const each = Object.keys(DIFFICULTIES)
+      .filter((d) => times[`${n}-${d}`] !== undefined)
+      .map((d) => `${DIFFICULTIES[d].label} ${formatTime(times[`${n}-${d}`])}`);
+    if (each.length) parts.push(`Chapter ${n}: ${each.join(', ')}`);
+  }
+  const best = document.getElementById('best-times');
+  best.hidden = !parts.length;
+  best.textContent = `Best times · ${parts.join(' · ')}`;
 }
 
 function endChapter({ title, text, hint } = {}) {
@@ -275,6 +289,12 @@ function endChapter({ title, text, hint } = {}) {
     if (hard) unlock('chapter2Hard');
   }
   clearSave(); // the chapter is finished; nothing to continue
+  const result = finishRun();
+  let timeText = `Time: ${formatTime(result.time)}`;
+  if (result.newBest) timeText += result.best === null ? ` · your first ${difficulty().label} time` : ` · new best on ${difficulty().label} (was ${formatTime(result.best)})`;
+  else if (result.best !== null && result.valid) timeText += ` · best on ${difficulty().label}: ${formatTime(result.best)}`;
+  else if (!result.valid) timeText += ' · (not from the start, so no best time)';
+  document.getElementById('tbc-time').textContent = timeText;
   if (document.pointerLockElement) document.exitPointerLock();
   document.getElementById('tbc-heading').textContent = title ?? 'To be continued';
   document.getElementById('tbc-text').textContent = text ?? '';
@@ -355,6 +375,8 @@ function newGame(n, stage = null) {
   clearSave();
   chapter.start(n);
   if (stage) chapter.skipTo(stage);
+  // (Only a run from the very start can set a best time.)
+  startRun(n, !stage);
   beginPlay();
 }
 document.getElementById('menu-play').addEventListener('click', () => confirmThen('title', () => newGame(1)));
@@ -462,6 +484,7 @@ document.getElementById('menu-continue').addEventListener('click', () => {
   const saved = loadGame();
   chapter.start(saved?.chapter ?? 1);
   if (saved) chapter.restoreCheckpoint(saved);
+  resumeRun(saved?.chapter ?? 1, saved?.run);
   beginPlay();
 });
 document.getElementById('pause-resume').addEventListener('click', () => beginPlay());
@@ -709,6 +732,7 @@ const SETTING_ROWS = [
     key: 'quality', label: 'Graphics', values: QUALITY_CHOICES,
     show: (v) => (v === 'auto' ? `Auto (${QUALITY_PRESETS[autoQuality].label})` : QUALITY_PRESETS[v].label),
   },
+  { key: 'timer', label: 'Speedrun timer', values: [false, true], show: (v) => (v ? 'On' : 'Off') },
   { key: 'touch', label: 'Touch controls', values: ['auto', 'on', 'off'], show: (v) => ({ auto: 'Auto', on: 'On', off: 'Off' })[v] },
 ];
 
@@ -880,6 +904,10 @@ const params = new URLSearchParams(location.search);
 // after the simulation).
 const perfTotals = params.has('perf') ? {} : null;
 let perfFrames = 0;
+// (Declared up here: the startup simulation runs the frame code early.)
+let bubbleIn = 0; // see bubbleNearbyGoob
+const timerEl = document.getElementById('timer'); // see showTimer
+let timerShown = '';
 let debug = params.has('debug');
 const noLock = params.has('nolock');
 // ?god: guards and cameras never catch you, no suit damage (testing).
@@ -917,7 +945,7 @@ if (look) {
   player.updateCamera();
 }
 // ?probe: a handle for test scripts to read the game's state.
-if (params.has('probe')) window.goobProbe = { player, input, touch, camera, vacuum, settings, goob, get state() { return state; } };
+if (params.has('probe')) window.goobProbe = { player, input, touch, camera, vacuum, settings, goob, endChapter, pauseGame, get state() { return state; } };
 // ?routes: walking distances along part 2's whole route (testing its
 // length), and whether its pickups are clear of furniture.
 if (params.has('routes')) {
@@ -1277,6 +1305,9 @@ runStartupSimulation().then(() => {
   clock.getDelta();
   gfx.renderer.setAnimationLoop(() => {
     const dt = clock.getDelta();
+    // The speedrun timer counts real time while playing (pauses don't).
+    if (state === 'playing') tickRun(Math.min(dt, 1));
+    showTimer();
     step(Math.min(dt, 0.05));
     watchFrameRate(dt);
     showStaticFor(camera.position);
@@ -1285,6 +1316,15 @@ runStartupSimulation().then(() => {
     input.endFrame();
   });
 });
+
+function showTimer() {
+  const on = settings.timer && (state === 'playing' || state === 'paused');
+  timerEl.hidden = !on;
+  if (!on) return;
+  const text = formatTime(run.time);
+  if (text !== timerShown) timerEl.textContent = timerShown = text;
+  timerEl.classList.toggle('unranked', !run.valid);
+}
 
 // Skip drawing what you can't see from where the camera is: the basements
 // from above (see showStaticAround), and people on other floors or far away.
@@ -1330,6 +1370,8 @@ function reverbFor(room) {
 // Loops follow what's happening; footsteps follow the walk bob; infected moan
 // every so often (more often while chasing).
 function updateAudio(dt) {
+  const room = world.roomAt(player.pos);
+  const outside = !room || room.outdoor;
   setListener(camera.position.x, camera.position.y, camera.position.z, player.yaw);
   setLoops({
     hum: chapter.outbreak ? 0.6 : 1,
@@ -1337,10 +1379,13 @@ function updateAudio(dt) {
     vacuum: vacuum.sucking ? 1 : 0,
     spray: antidote.spraying ? 1 : 0,
     breath: player.suited ? 1 : 0,
+    wind: outside ? 1 : 0,
   });
+  setVacuum({ on: vacuum.sucking, load: vacuum.load, fill: vacuum.tank / vacuum.capacity });
   // Elevator music, fading in and out as you step in and out of a car.
   setMusic(world.musicLevelAt(player.pos));
-  const room = world.roomAt(player.pos);
+  updateAmbience(dt, { outside, outbreak: chapter.outbreak || chapter.chapter === 2 });
+  bubbleNearbyGoob(dt);
   setReverb(reverbFor(room));
   const stepIndex = Math.floor(player.bob / Math.PI);
   if (stepIndex !== lastStep && player.grounded) sfx.step(player.pos, room?.floor ?? 'concrete');
@@ -1351,8 +1396,24 @@ function updateAudio(dt) {
     if (npc.moanIn > 0) continue;
     const chasing = npc.brain?.state === 'chase';
     npc.moanIn = chasing ? 2.5 + Math.random() * 2.5 : 6 + Math.random() * 7;
-    sfx.moan(npc.pos, 0.8 + (npc.name.charCodeAt(0) % 5) * 0.1);
+    sfx.moan(npc.pos, 0.8 + (npc.name.charCodeAt(0) % 5) * 0.1, chasing);
   }
+}
+
+// Goob close by bubbles quietly: every so often, a pop from one of the
+// blobs within a few meters (bigger blobs more often).
+function bubbleNearbyGoob(dt) {
+  bubbleIn -= dt;
+  if (bubbleIn > 0) return;
+  bubbleIn = 0.25;
+  const near = [];
+  for (const blob of goob.blobs.values()) {
+    const p = blob.node.pos;
+    if (Math.abs(p.y - player.pos.y) < 2.5 && Math.hypot(p.x - player.pos.x, p.z - player.pos.z) < 7) near.push(blob);
+  }
+  if (!near.length) return;
+  const blob = near[Math.floor(Math.random() * near.length)];
+  if (Math.random() < 0.25 + 0.12 * blob.volume) sfx.bubble(blob.node.pos);
 }
 
 function timed(name, fn) {
