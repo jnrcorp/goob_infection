@@ -1320,3 +1320,19 @@ body.touch #pause-keys { display: none; }
   .menu button, .title-screen .menu button { font-size: clamp(15px, 4.4vh, 22px); padding: 1px 14px; }
   .screen .hint, .screen .difficulty-note { font-size: 13px; margin-top: 0; }
 }
+
+/* ---------- Speedrun timer ---------- */
+#timer {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #eaffdf;
+}
+/* A run that can't set a best time (started from chapter select, say). */
+#timer.unranked { opacity: 0.6; }
+body.touch #timer { top: 52px; }
+.title-screen .best-times { margin: -10px 0 0; }

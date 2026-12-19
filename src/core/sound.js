@@ -201,11 +201,13 @@ function buildLoops() {
     air.connect(filter('lowpass', 260)).connect(out);
     air.start();
   });
-  // Vacuum: whining motor plus rushing air.
+  // Vacuum: whining motor plus rushing air. With goob going in (setVacuum)
+  // the air muffles, the motor strains higher and the hose gurgles.
   loop('vacuum', (out) => {
     const motor = ctx.createOscillator();
     motor.type = 'sawtooth';
-    motor.frequency.value = 180;
+    motor.frequency.value = 90;
+    vac.motor = motor;
     const wobble = ctx.createOscillator();
     wobble.frequency.value = 7;
     const wg = ctx.createGain();
@@ -216,9 +218,56 @@ function buildLoops() {
     motor.connect(filter('lowpass', 1400)).connect(mg).connect(out);
     motor.start();
     wobble.start();
+    // A second, higher whine a fifth up, for the turbine.
+    const whine = ctx.createOscillator();
+    whine.type = 'triangle';
+    whine.frequency.value = 135;
+    vac.whine = whine;
+    const whg = ctx.createGain();
+    whg.gain.value = 0.05;
+    whine.connect(whg).connect(out);
+    whine.start();
     const air = noiseSource();
-    air.connect(filter('bandpass', 1800, 0.7)).connect(out);
+    vac.air = filter('bandpass', 1800, 0.7);
+    air.connect(vac.air).connect(out);
     air.start();
+    // The gurgle: low noise chopped up by a fast, wobbling tremolo.
+    const gurgle = noiseSource();
+    vac.gurgle = ctx.createGain();
+    vac.gurgle.gain.value = 0;
+    const chop = ctx.createGain();
+    chop.gain.value = 0.5;
+    const lfo = ctx.createOscillator();
+    lfo.type = 'square';
+    lfo.frequency.value = 11;
+    vac.chop = lfo;
+    const depth = ctx.createGain();
+    depth.gain.value = 0.5;
+    lfo.connect(depth).connect(chop.gain);
+    gurgle.connect(filter('bandpass', 420, 2.5)).connect(chop).connect(vac.gurgle).connect(out);
+    gurgle.start();
+    lfo.start();
+  });
+  // Wind outdoors: noise swelling and easing in slow gusts.
+  loop('wind', (out) => {
+    const air = noiseSource();
+    const gust = ctx.createGain();
+    gust.gain.value = 0.6;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.09;
+    const depth = ctx.createGain();
+    depth.gain.value = 0.4;
+    lfo.connect(depth).connect(gust.gain);
+    const f = filter('lowpass', 520, 0.8);
+    const sweep = ctx.createOscillator();
+    sweep.frequency.value = 0.13;
+    const sweepDepth = ctx.createGain();
+    sweepDepth.gain.value = 260;
+    sweep.connect(sweepDepth).connect(f.frequency);
+    air.connect(f).connect(gust).connect(out);
+    air.start();
+    lfo.start();
+    sweep.start();
   });
   // Car engine: a low growl whose pitch follows the revs (see setEngine).
   loop('engine', (out) => {
@@ -261,10 +310,11 @@ function buildLoops() {
 }
 
 // Fade each loop toward a target level (0 = off).
-export function setLoops({ hum = 0, vacuum = 0, spray = 0, breath = 0, engine = 0 }) {
+export function setLoops({ hum = 0, vacuum = 0, spray = 0, breath = 0, engine = 0, wind = 0 }) {
   if (!ctx) return;
   const t = ctx.currentTime;
   const set = (name, v) => loops[name]?.gain.setTargetAtTime(v, t, 0.08);
+  loops.wind?.gain.setTargetAtTime(wind * 0.09, t, 0.6);
   set('engine', engine * 0.22);
   set('hum', hum * 0.05);
   set('vacuum', vacuum * 0.35);
@@ -428,6 +478,20 @@ export function setMusic(level) {
   }
 }
 
+// The vacuum's motor: on (spinning up or down), load 0 to 1 (how much goob
+// is going in right now) and fill 0 to 1 (the tank).
+const vac = {};
+export function setVacuum({ on, load = 0, fill = 0 }) {
+  if (!vac.motor) return;
+  const t = ctx.currentTime;
+  const pitch = on ? 180 + load * 45 + fill * 20 : 70;
+  vac.motor.frequency.setTargetAtTime(pitch, t, on ? 0.12 : 0.25);
+  vac.whine.frequency.setTargetAtTime(pitch * 1.5 * (1 + load * 0.06), t, on ? 0.15 : 0.25);
+  vac.air.frequency.setTargetAtTime(1800 - load * 900, t, 0.1);
+  vac.gurgle.gain.setTargetAtTime(on ? load * 0.9 : 0, t, 0.08);
+  vac.chop.frequency.setTargetAtTime(9 + Math.random() * 6, t, 0.2);
+}
+
 // Engine pitch: revs 0 (idle) to 1 (flat out).
 let engineOsc = null;
 let engineSub = null;
@@ -473,9 +537,17 @@ export const sfx = {
     tone({ freq: 660, dur: 0.1, gain: 0.08 });
     tone({ freq: 990, dur: 0.15, gain: 0.08, delay: 0.08 });
   },
+  // A blob of goob gone: a wet slap, a sucking pop and a few bubbles.
   squelch: (pos) => {
     tone({ freq: 320, to: 90, dur: 0.18, gain: 0.12, pos, range: 12 });
     burst({ freq: 900, to: 300, q: 2, dur: 0.15, gain: 0.12, pos, range: 12 });
+    burst({ type: 'lowpass', freq: 380, to: 140, q: 3, dur: 0.22, gain: 0.14, pos, range: 12, delay: 0.03 });
+    for (let i = 0; i < 3; i++) sfx.bubble(pos, 0.08 + i * 0.07 + Math.random() * 0.05, 1.2);
+  },
+  // One bubble popping in goob: a quick rising blip.
+  bubble: (pos, delay = 0, loud = 1) => {
+    const f = 260 + Math.random() * 380;
+    tone({ type: 'sine', freq: f, to: f * (2.2 + Math.random()), dur: 0.05 + Math.random() * 0.04, gain: 0.05 * loud, attack: 0.003, pos, range: 9, delay });
   },
   blast: () => {
     burst({ type: 'lowpass', freq: 2500, to: 200, dur: 0.45, gain: 0.45, attack: 0.01 });
@@ -485,29 +557,63 @@ export const sfx = {
     tone({ type: 'square', freq: 110, to: 55, dur: 0.25, gain: 0.15 });
     burst({ type: 'lowpass', freq: 800, dur: 0.2, gain: 0.3 });
   },
-  moan: (pos, pitch = 1) => {
+  // An infected coworker: a throaty groan through vowel-like formants that
+  // slide ("uhh" toward "aww"), with goob gurgling in the throat. Angrier
+  // (chasing) ones are louder, shorter and rise at the end.
+  moan: (pos, pitch = 1, angry = false) => {
     if (!ctx) return;
-    const out = output(pos, 0.9, 20);
+    const out = output(pos, angry ? 1.1 : 0.85, 22);
     if (!out) return;
     const t = ctx.currentTime;
-    const dur = 1.2 + Math.random() * 0.8;
+    const dur = angry ? 0.7 + Math.random() * 0.5 : 1.2 + Math.random() * 0.9;
+    const base = (95 + Math.random() * 40) * pitch;
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
-    const base = (95 + Math.random() * 40) * pitch;
     osc.frequency.setValueAtTime(base, t);
-    osc.frequency.linearRampToValueAtTime(base * 0.8, t + dur);
+    if (angry) {
+      osc.frequency.linearRampToValueAtTime(base * 0.9, t + dur * 0.5);
+      osc.frequency.linearRampToValueAtTime(base * 1.35, t + dur);
+    } else {
+      osc.frequency.linearRampToValueAtTime(base * 0.78, t + dur);
+    }
     const vib = ctx.createOscillator();
     vib.frequency.value = 5 + Math.random() * 2;
     const vg = ctx.createGain();
-    vg.gain.value = base * 0.04;
+    vg.gain.value = base * 0.05;
     vib.connect(vg).connect(osc.frequency);
     const g = ctx.createGain();
-    envelope(g.gain, 0.12, 0.25, dur, t);
-    osc.connect(filter('lowpass', 700, 3)).connect(g).connect(out);
+    envelope(g.gain, angry ? 0.2 : 0.14, angry ? 0.08 : 0.25, dur, t);
+    // Two formants gliding between vowels.
+    const [a1, a2, b1, b2] = Math.random() < 0.5 ? [600, 1000, 750, 1150] : [450, 800, 700, 1100];
+    for (const [from, to, q, level] of [[a1, b1, 6, 1], [a2, b2, 8, 0.55]]) {
+      const f = filter('bandpass', from, q);
+      f.frequency.setValueAtTime(from, t);
+      f.frequency.linearRampToValueAtTime(to, t + dur * 0.7);
+      const fg = ctx.createGain();
+      fg.gain.value = level * 2.2;
+      osc.connect(f).connect(fg).connect(g);
+    }
+    osc.connect(filter('lowpass', 300)).connect(g);
+    g.connect(out);
+    // The gurgle: noise chopped at a wobbly rate.
+    const gurgle = noiseSource();
+    const gg = ctx.createGain();
+    envelope(gg.gain, angry ? 0.09 : 0.06, 0.2, dur * 0.9, t);
+    const chop = ctx.createGain();
+    chop.gain.value = 0.5;
+    const lfo = ctx.createOscillator();
+    lfo.type = 'square';
+    lfo.frequency.value = 13 + Math.random() * 8;
+    const depth = ctx.createGain();
+    depth.gain.value = 0.5;
+    lfo.connect(depth).connect(chop.gain);
+    gurgle.connect(filter('bandpass', 350, 3)).connect(chop).connect(gg).connect(out);
     osc.start(t);
     vib.start(t);
-    osc.stop(t + dur + 0.4);
-    vib.stop(t + dur + 0.4);
+    lfo.start(t);
+    gurgle.start(t, Math.random());
+    const end = t + dur + 0.4;
+    for (const n of [osc, vib, lfo, gurgle]) n.stop(end);
   },
   // Marcy shoving an infected coworker away (a thump and a scuffle).
   shove: (pos) => {
@@ -603,3 +709,53 @@ export const sfx = {
     burst({ type: 'bandpass', freq: 2000, q: 4, dur: 0.3, gain: 0.08, delay: 0.1 });
   },
 };
+
+// ---------- Ambience ----------
+// Now and then, somewhere around you: the building creaking, a pipe
+// knocking, a vent gusting, something heavy thudding far off, and (during
+// the outbreak) a moan from a room or two away. Outdoors it's birds and the
+// odd distant car. Call every frame.
+let ambienceIn = 6;
+export function updateAmbience(dt, { outside = false, outbreak = false } = {}) {
+  if (!ctx) return;
+  ambienceIn -= dt;
+  if (ambienceIn > 0) return;
+  ambienceIn = 5 + Math.random() * 10;
+  // Somewhere 8 to 16 m off, in any direction.
+  const angle = Math.random() * Math.PI * 2;
+  const dist = 8 + Math.random() * 8;
+  const pos = { x: listener.x + Math.cos(angle) * dist, y: listener.y, z: listener.z + Math.sin(angle) * dist };
+  const range = 30;
+  const pick = (options) => options[Math.floor(Math.random() * options.length)];
+  if (outside) {
+    pick([
+      () => [0, 0.14, 0.26].forEach((d) => {
+        const f = 2600 + Math.random() * 1400;
+        tone({ type: 'sine', freq: f, to: f * 1.3, dur: 0.07, gain: 0.03, pos, range, delay: d });
+      }),
+      () => burst({ type: 'lowpass', freq: 300, to: 600, q: 0.7, dur: 2.5, gain: 0.08, attack: 1, pos, range }),
+    ])();
+    return;
+  }
+  const sounds = [
+    // A creak: a slow, resonant groan of the structure.
+    () => {
+      const f = 140 + Math.random() * 120;
+      burst({ type: 'bandpass', freq: f, to: f * 1.4, q: 18, dur: 0.9, gain: 0.12, attack: 0.25, pos, range });
+    },
+    // A pipe knocking.
+    () => [0, 0.17, 0.31].forEach((d) => tone({ type: 'triangle', freq: 300 + Math.random() * 60, to: 240, dur: 0.06, gain: 0.04, pos, range, delay: d })),
+    // A vent gusting.
+    () => burst({ type: 'bandpass', freq: 600, to: 900, q: 0.8, dur: 2.2, gain: 0.07, attack: 0.9, pos, range }),
+    // Something heavy, far off.
+    () => {
+      tone({ type: 'sine', freq: 60, to: 38, dur: 0.4, gain: 0.08, pos, range });
+      burst({ type: 'lowpass', freq: 220, dur: 0.3, gain: 0.12, pos, range });
+    },
+  ];
+  if (outbreak) {
+    sounds.push(() => sfx.moan(pos, 0.7 + Math.random() * 0.4));
+    sounds.push(() => [0, 0.2, 0.45].forEach((d) => sfx.bubble(pos, d, 1.4)));
+  }
+  pick(sounds)();
+}
