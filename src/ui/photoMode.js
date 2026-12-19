@@ -6,8 +6,8 @@
 import * as THREE from 'three';
 import { withKeys } from '../core/bindings.js';
 import { unlock } from '../core/achievements.js';
+import { settings, lookScale } from '../core/settings.js';
 
-const LOOK = 0.0022;
 const SPEED = 4;
 const RANGE = 25; // how far the camera may wander from where you stood
 const PAD = 0.2; // how close it may get to a wall
@@ -60,8 +60,8 @@ export class PhotoMode {
 
   update(dt, input, active) {
     if (!this.active || !active) return;
-    this.yaw -= input.mouseDX * LOOK;
-    this.pitch = Math.max(-1.55, Math.min(1.55, this.pitch - input.mouseDY * LOOK));
+    this.yaw -= input.mouseDX * lookScale();
+    this.pitch = Math.max(-1.55, Math.min(1.55, this.pitch - input.mouseDY * lookScale() * (settings.invertY ? -1 : 1)));
     const k = input.keys;
     const fwd = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0);
     const side = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);

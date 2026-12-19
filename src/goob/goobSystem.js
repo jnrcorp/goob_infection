@@ -12,8 +12,9 @@ export const GOOB = {
   budVolume: 1,         // size of a new blob
 };
 
-const PARTS = 3;         // each blob is drawn as a main lump plus two smaller ones
-const MAX_PARTICLES = 120;
+const PARTS = 4;         // each blob: a main lump, two smaller ones, and a drip
+const MAX_PARTICLES = 220;
+const GRAVITY = 9.8;
 const UP = new THREE.Vector3(0, 1, 0);
 
 // All the goob in the building: blobs sitting on graph spots, drawn with one
@@ -36,11 +37,12 @@ export class GoobSystem {
     this.mesh.count = 0;
     scene.add(this.mesh);
 
-    // Little bits of goob flying into the vacuum nozzle.
+    // Droplets: splashing off goob you vacuum and flying into the nozzle,
+    // or dripping off the ceiling.
     this.particles = [];
     this.particleMesh = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(0.06, 0.06, 0.06),
-      new THREE.MeshBasicMaterial({ color: 0x7dff4f }),
+      new THREE.IcosahedronGeometry(0.5, 1),
+      createGoobMaterial({ color: 0x4fe02a, emissive: 0x1a6a0a, amplitude: 0 }),
       MAX_PARTICLES
     );
     this.particleMesh.frustumCulled = false;
@@ -162,10 +164,13 @@ export class GoobSystem {
       removed += take;
       blob.sucked = 0.2;
       if (Math.random() < dt * 25) this.emitParticle(center, particleTarget);
+      // (Now and then it splashes up before the pull takes it.)
+      if (Math.random() < dt * 14) this.emitParticle(center, particleTarget, 0.25 + Math.random() * 0.2);
       if (blob.volume <= 0.02) {
         this.blobs.delete(id);
         sfx.squelch(center);
         for (let i = 0; i < 6; i++) this.emitParticle(center, particleTarget);
+        for (let i = 0; i < 10; i++) this.emitParticle(center, particleTarget, 0.2 + Math.random() * 0.35);
       }
     }
     this.collected += removed;
@@ -179,30 +184,53 @@ export class GoobSystem {
     return Math.max(0.06, Math.min(size, blob.node.clearance - 0.04));
   }
 
-  emitParticle(from, target) {
+  // A droplet flying into the vacuum (target). With `splash` seconds it's
+  // flung up and out first; with no target it just falls (a drip).
+  emitParticle(from, target, splash = 0, size = 0.05 + Math.random() * 0.04) {
     if (this.particles.length >= MAX_PARTICLES) return;
     const p = from.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.4, Math.random() * 0.2, (Math.random() - 0.5) * 0.4));
-    this.particles.push({ pos: p, target, spin: Math.random() * 6 });
+    const vel = splash
+      ? new THREE.Vector3((Math.random() - 0.5) * 3, 1.5 + Math.random() * 2.5, (Math.random() - 0.5) * 3)
+      : new THREE.Vector3();
+    this.particles.push({ pos: p, vel, target, splash, size, life: target ? 4 : 1.2 });
   }
 
   updateParticles(dt) {
-    const { m, q, s } = this.tmp;
-    let n = 0;
+    const { m, q, s, t } = this.tmp;
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
-      const to = p.target.clone().sub(p.pos);
+      p.life -= dt;
+      if (p.splash > 0 || !p.target) {
+        // Flying free (and falling).
+        p.splash -= dt;
+        p.vel.y -= GRAVITY * dt;
+        p.pos.addScaledVector(p.vel, dt);
+        if (!p.target && (p.life <= 0 || p.pos.y < p.floor)) this.particles.splice(i, 1);
+        continue;
+      }
+      const to = t.copy(p.target).sub(p.pos);
       const d = to.length();
-      const step = Math.min(d, (4 + 10 * (1 - Math.min(1, d / 3))) * dt);
-      if (d < 0.08) {
+      if (d < 0.08 || p.life <= 0) {
         this.particles.splice(i, 1);
         continue;
       }
-      p.pos.addScaledVector(to.divideScalar(d), step);
-      p.spin += dt * 8;
+      // Pulled harder the closer it gets; it swerves in rather than turning sharp.
+      const speed = 4 + 10 * (1 - Math.min(1, d / 3));
+      to.divideScalar(d).multiplyScalar(speed);
+      p.vel.lerp(to, Math.min(1, dt * 9));
+      const step = p.vel.length() * dt;
+      if (step >= d) p.pos.copy(p.target);
+      else p.pos.addScaledVector(p.vel, dt);
     }
+    let n = 0;
     for (const p of this.particles) {
-      q.setFromAxisAngle(UP, p.spin);
-      m.compose(p.pos, q, s.set(1, 1, 1));
+      // Stretched along the way it's moving.
+      const speed = p.vel.length();
+      if (speed > 0.01) q.setFromUnitVectors(UP, t.copy(p.vel).divideScalar(speed));
+      else q.identity();
+      const shrink = p.target ? 1 : Math.min(1, p.life * 3);
+      const stretch = Math.min(3, 1 + speed * 0.18);
+      m.compose(p.pos, q, s.set(p.size * shrink, p.size * stretch * shrink, p.size * shrink));
       this.particleMesh.setMatrixAt(n++, m);
     }
     this.particleMesh.count = n;
@@ -223,6 +251,10 @@ export class GoobSystem {
       blob.sucked = Math.max(0, (blob.sucked ?? 0) - 0.016);
       const grown = 0.14 + 0.2 * Math.sqrt(blob.volume);
       for (let k = 0; k < PARTS; k++) {
+        if (k === 3) {
+          i = this.drawDrip(blob, r, i);
+          continue;
+        }
         let size = r;
         t.set(0, 0, 0);
         if (k > 0) {
@@ -243,6 +275,44 @@ export class GoobSystem {
     }
     this.mesh.count = i;
     this.mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  // Goob on a ceiling or a wall drips: a strand stretches down from it,
+  // and on a ceiling it lets go of a drop now and then and starts again.
+  drawDrip(blob, r, i) {
+    const ny = blob.node.normal.y;
+    if (ny > 0.5 || blob.volume < 0.5) return i;
+    const { m, q, s, p } = this.tmp;
+    const time = goobTime.value;
+    const period = 3 + 3 * blob.seed;
+    const phase = (time / period + blob.seed * 7) % 1;
+    const ceiling = ny < -0.5;
+    // Grows slowly, then (on a ceiling) snaps.
+    const grow = ceiling ? phase ** 1.6 : 0.6 + 0.4 * Math.sin(time * 0.8 + blob.seed * 20);
+    const length = (0.12 + 0.3 * Math.min(1, blob.volume / 3)) * grow;
+    const width = Math.min(r * 0.55, 0.09);
+    p.copy(blob.node.pos);
+    if (ceiling) {
+      p.y -= r * 0.25 + length * 0.45;
+    } else {
+      // Running down the wall from under the lump.
+      p.addScaledVector(blob.node.normal, width * 0.3);
+      p.y -= r * 0.7 + length * 0.4;
+    }
+    q.identity();
+    m.compose(p, q, s.set(width * 2, length + width, width * 2));
+    this.mesh.setMatrixAt(i++, m);
+    if (ceiling && blob.dripPhase > phase && this.particles.length < MAX_PARTICLES * 0.6) {
+      // It just snapped: let a drop fall.
+      p.y -= length * 0.5;
+      this.emitParticle(p, null, 0, width * 1.6);
+      const drop = this.particles[this.particles.length - 1];
+      drop.pos.copy(p);
+      const ground = this.collision.groundAt(p.x, p.z, p.y - 0.2, 0.02, 0);
+      drop.floor = ground > -Infinity ? ground + drop.size * 0.4 : p.y - 3;
+    }
+    blob.dripPhase = phase;
+    return i;
   }
 }
 

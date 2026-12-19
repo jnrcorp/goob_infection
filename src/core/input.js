@@ -14,6 +14,8 @@ export class Input {
     this.mouseDY = 0;
     this.locked = false;
     this.onLockChange = null;
+    // A touch screen's thumbstick, {x, y} from -1 to 1 (y down), or null.
+    this.stick = null;
 
     // (While the controls screen is waiting for a key, it gets them instead.)
     this.capturing = false;

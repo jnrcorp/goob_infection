@@ -6,6 +6,10 @@
 
 let ctx = null;
 let master = null;
+// Under master: elevator music on one bus, every other sound on the other.
+let musicBus = null;
+let effectsBus = null;
+const levels = { music: 1, effects: 1 };
 let noiseBuffer = null;
 // One-shots go through fxBus: dry to the mix, and through a reverb (wet)
 // whose level follows the room you're in (setReverb).
@@ -30,6 +34,12 @@ export function startAudio() {
   master = ctx.createGain();
   master.gain.value = volume;
   master.connect(ctx.destination);
+  musicBus = ctx.createGain();
+  musicBus.gain.value = levels.music;
+  musicBus.connect(master);
+  effectsBus = ctx.createGain();
+  effectsBus.gain.value = levels.effects;
+  effectsBus.connect(master);
   noiseBuffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
   const data = noiseBuffer.getChannelData(0);
   let brown = 0;
@@ -39,12 +49,12 @@ export function startAudio() {
     data[i] = (Math.random() * 2 - 1) * 0.7 + brown * 3;
   }
   fxBus = ctx.createGain();
-  fxBus.connect(master);
+  fxBus.connect(effectsBus);
   const reverb = ctx.createConvolver();
   reverb.buffer = impulse(2.4);
   wet = ctx.createGain();
   wet.gain.value = 0;
-  fxBus.connect(reverb).connect(wet).connect(master);
+  fxBus.connect(reverb).connect(wet).connect(effectsBus);
   buildLoops();
 }
 
@@ -69,6 +79,15 @@ export function setReverb(amount) {
 export function setVolume(v) {
   volume = v;
   if (master) master.gain.setTargetAtTime(v, ctx.currentTime, 0.05);
+}
+
+// The music and effects levels (0 to 1), under the master volume.
+export function setMix(music, effects) {
+  levels.music = music;
+  levels.effects = effects;
+  if (!ctx) return;
+  musicBus.gain.setTargetAtTime(music, ctx.currentTime, 0.05);
+  effectsBus.gain.setTargetAtTime(effects, ctx.currentTime, 0.05);
 }
 
 // Pause the whole mix (menus).
@@ -164,7 +183,7 @@ function burst({ type = 'bandpass', freq, to = null, q = 1, dur, gain = 0.3, att
 function loop(name, build) {
   const gain = ctx.createGain();
   gain.gain.value = 0;
-  gain.connect(master);
+  gain.connect(effectsBus);
   build(gain);
   loops[name] = gain;
 }
@@ -268,7 +287,7 @@ export function startWater(pos) {
   const sg = ctx.createGain();
   sg.gain.value = 0.6;
   splash.connect(filter('bandpass', 700, 0.9)).connect(sg).connect(g);
-  g.connect(pan).connect(master);
+  g.connect(pan).connect(effectsBus);
   hiss.start(0, Math.random());
   splash.start(0, Math.random());
   const range = 14;
@@ -326,7 +345,7 @@ function buildMuzak() {
   const bus = ctx.createGain();
   bus.gain.value = 0;
   // A small, tinny ceiling speaker.
-  bus.connect(filter('highpass', 220)).connect(filter('lowpass', 2800)).connect(master);
+  bus.connect(filter('highpass', 220)).connect(filter('lowpass', 2800)).connect(musicBus);
   muzak = { bus, next: 0, step: 0, level: 0 };
 }
 

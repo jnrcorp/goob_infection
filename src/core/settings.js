@@ -52,16 +52,40 @@ export const settings = load();
 export const VOLUMES = [0, 0.25, 0.5, 0.75, 1];
 
 function load() {
-  const defaults = { difficulty: 'normal', volume: 0.75, quality: 'auto' };
+  // volume: master; music (elevator music, news) and effects (everything
+  // else) mix under it. look: mouse / touch look sensitivity (1 = normal).
+  // fov: the camera's vertical field of view, in degrees. touch: on-screen
+  // controls ('auto': on touch screens).
+  const defaults = {
+    difficulty: 'normal', volume: 0.75, music: 1, effects: 1, quality: 'auto',
+    look: 1, invertY: false, fov: 70, touch: 'auto',
+  };
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     const merged = { ...defaults, ...saved };
     if (!DIFFICULTIES[merged.difficulty]) merged.difficulty = defaults.difficulty;
     if (!QUALITY_CHOICES.includes(merged.quality)) merged.quality = defaults.quality;
+    merged.look = clampNumber(merged.look, 0.3, 3, 1);
+    merged.fov = clampNumber(merged.fov, 55, 100, 70);
+    merged.music = clampNumber(merged.music, 0, 1, 1);
+    merged.effects = clampNumber(merged.effects, 0, 1, 1);
+    merged.volume = clampNumber(merged.volume, 0, 1, 0.75);
+    merged.invertY = !!merged.invertY;
+    if (!['auto', 'on', 'off'].includes(merged.touch)) merged.touch = 'auto';
     return merged;
   } catch {
     return defaults;
   }
+}
+
+function clampNumber(v, lo, hi, fallback) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
+}
+
+// How far the view turns per pixel of mouse (or finger) movement.
+export function lookScale() {
+  return 0.0022 * settings.look;
 }
 
 export function saveSettings() {

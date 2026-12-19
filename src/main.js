@@ -20,9 +20,10 @@ import { Navigation } from './npc/navigation.js';
 import { Spill } from './story/spill.js';
 import { Chapter1 } from './story/chapter1.js';
 import { Input } from './core/input.js';
-import { ACTIONS, RESERVED, bind, resetBindings, keyName, keyOf } from './core/bindings.js';
-import { DIFFICULTIES, VOLUMES, settings, saveSettings, difficulty } from './core/settings.js';
-import { startAudio, setVolume, setMuted, setListener, setLoops, setMusic, setReverb, sfx } from './core/sound.js';
+import { TouchControls, touchScreen } from './ui/touchControls.js';
+import { ACTIONS, RESERVED, bind, resetBindings, keyName, keyOf, keyboardKeyOf, setTouchNames } from './core/bindings.js';
+import { DIFFICULTIES, settings, saveSettings, difficulty } from './core/settings.js';
+import { startAudio, setVolume, setMix, setMuted, setListener, setLoops, setMusic, setReverb, sfx } from './core/sound.js';
 import { ACHIEVEMENTS, onAchievement, unlock, earned, earnedCount, progress } from './core/achievements.js';
 import { saveGame, loadGame, clearSave } from './core/save.js';
 import { Hud } from './ui/hud.js';
@@ -41,6 +42,7 @@ const screens = {
   quit: document.getElementById('quit'),
   controls: document.getElementById('controls'),
   achievements: document.getElementById('achievements'),
+  settings: document.getElementById('settings'),
   select: document.getElementById('select'),
   confirm: document.getElementById('confirm'),
 };
@@ -76,6 +78,14 @@ scene.background = new THREE.Color('#9fb4c8');
 const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 120);
 
 const input = new Input(canvas);
+// On-screen controls for touch screens (Settings: Touch controls).
+const touch = new TouchControls(input, { onPause: () => pauseGame() });
+function touchWanted() {
+  if (new URLSearchParams(location.search).has('touch')) return true;
+  return settings.touch === 'on' || (settings.touch === 'auto' && touchScreen());
+}
+// Play without capturing the mouse: touch controls, or ?nolock when testing.
+const freePlay = () => noLock || touch.enabled;
 const hud = new Hud();
 const dialogue = new Dialogue();
 const reader = new Reader();
@@ -146,7 +156,6 @@ function watchFrameRate(dt) {
   if (fps >= 40 || !lower) return;
   autoQuality = lower;
   applyQuality();
-  showQuality();
   hud.toast(`Graphics set to ${QUALITY_PRESETS[lower].label} to keep things smooth.`, 3);
 }
 
@@ -289,16 +298,27 @@ input.onLockChange = (locked) => {
     state = 'playing';
     showScreen(null);
   } else if (state === 'playing') {
-    state = 'paused';
-    updateFilesButton();
-    showKeyGuide();
-    showScreen('pause');
+    pauseGame();
   }
 };
 
+function pauseGame() {
+  if (state !== 'playing') return;
+  state = 'paused';
+  updateFilesButton();
+  showKeyGuide();
+  showScreen('pause');
+}
+
 // Capture the mouse to start playing (or, when testing with ?nolock, just go).
 function beginPlay() {
-  if (noLock) {
+  // On a phone: fill the screen and turn sideways, where the browser allows it.
+  if (touch.enabled && !noLock && !document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })
+      .then(() => screen.orientation?.lock?.('landscape'))
+      .catch(() => {});
+  }
+  if (freePlay()) {
     state = 'playing';
     showScreen(null);
   } else {
@@ -478,7 +498,7 @@ function renderControls() {
     const label = document.createElement('span');
     label.textContent = action.label;
     const key = document.createElement('kbd');
-    key.textContent = keyOf(action.id);
+    key.textContent = keyboardKeyOf(action.id);
     button.append(label, key);
     button.addEventListener('click', () => startWaiting(action.id, button, key));
     list.appendChild(button);
@@ -509,7 +529,7 @@ function finishWaiting(code) {
   }
   const swapped = bind(id, code);
   hint.textContent = swapped
-    ? `${keyName(code)} was ${swapped.label.toLowerCase()}; that's on ${keyOf(swapped.id)} now.`
+    ? `${keyName(code)} was ${swapped.label.toLowerCase()}; that's on ${keyboardKeyOf(swapped.id)} now.`
     : 'Saved. Click another action to change it, or go back.';
   stopWaiting();
   renderControls();
@@ -553,8 +573,6 @@ function showControls(from) {
   showScreen('controls');
 }
 
-document.getElementById('menu-controls').addEventListener('click', () => showControls('title'));
-document.getElementById('pause-controls').addEventListener('click', () => showControls('pause'));
 document.getElementById('controls-back').addEventListener('click', () => {
   stopWaiting();
   showKeyGuide();
@@ -571,7 +589,7 @@ document.getElementById('controls-reset').addEventListener('click', () => {
 // The keys that matter in the chapter you're playing, under the pause menu
 // (and the hint line on the title screen), with your bindings.
 function showKeyGuide() {
-  const k = keyOf;
+  const k = keyboardKeyOf;
   const rows = [
     ['Move', `${k('forward')} ${k('left')} ${k('back')} ${k('right')}`],
     ['Run / jump', `${k('run')} / ${k('jump')}`],
@@ -675,50 +693,99 @@ difficultyButton.addEventListener('click', () => {
 });
 showDifficulty();
 
-// Graphics button (title and pause screens): Auto, Low, Medium, High.
-const qualityButtons = [document.getElementById('menu-quality'), document.getElementById('pause-quality')];
-function showQuality() {
-  const label = settings.quality === 'auto'
-    ? `Auto (${QUALITY_PRESETS[autoQuality].label})`
-    : QUALITY_PRESETS[settings.quality].label;
-  for (const button of qualityButtons) button.textContent = `Graphics: ${label}`;
-}
-for (const button of qualityButtons) {
-  button.addEventListener('click', () => {
-    settings.quality = QUALITY_CHOICES[(QUALITY_CHOICES.indexOf(settings.quality) + 1) % QUALITY_CHOICES.length];
-    saveSettings();
-    applyQuality();
-    showQuality();
-  });
-}
-showQuality();
+// ---------- Settings screen ----------
+// One row per setting; clicking a row (or → on it) steps to the next value,
+// ← to the previous one. Everything is saved as soon as it changes.
+const percent = (v) => `${Math.round(v * 100)}%`;
+const steps = (lo, hi, step) => Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => Math.round((lo + i * step) * 100) / 100);
+const SETTING_ROWS = [
+  { key: 'volume', label: 'Volume', values: steps(0, 1, 0.1), show: percent },
+  { key: 'music', label: 'Music', values: steps(0, 1, 0.1), show: percent },
+  { key: 'effects', label: 'Sound effects', values: steps(0, 1, 0.1), show: percent },
+  { key: 'look', label: 'Look sensitivity', values: steps(0.3, 3, 0.1), show: (v) => `${v.toFixed(1)}×` },
+  { key: 'invertY', label: 'Invert look up/down', values: [false, true], show: (v) => (v ? 'On' : 'Off') },
+  { key: 'fov', label: 'Field of view', values: steps(55, 100, 5), show: (v) => `${v}°` },
+  {
+    key: 'quality', label: 'Graphics', values: QUALITY_CHOICES,
+    show: (v) => (v === 'auto' ? `Auto (${QUALITY_PRESETS[autoQuality].label})` : QUALITY_PRESETS[v].label),
+  },
+  { key: 'touch', label: 'Touch controls', values: ['auto', 'on', 'off'], show: (v) => ({ auto: 'Auto', on: 'On', off: 'Off' })[v] },
+];
 
-// Volume button: steps through 0–100%.
-const volumeButton = document.getElementById('menu-volume');
-function showVolume() {
-  volumeButton.textContent = `Volume: ${Math.round(settings.volume * 100)}%`;
+// Put the saved settings into effect.
+function applySettings() {
   setVolume(settings.volume);
+  setMix(settings.music, settings.effects);
+  camera.fov = settings.fov;
+  camera.updateProjectionMatrix();
+  touch.setEnabled(touchWanted());
+  setTouchNames(touch.enabled);
 }
-volumeButton.addEventListener('click', () => {
-  const i = VOLUMES.findIndex((v) => Math.abs(v - settings.volume) < 0.01);
-  settings.volume = VOLUMES[(i + 1) % VOLUMES.length];
+applySettings();
+
+function stepSetting(row, dir) {
+  const { values } = row;
+  // (The nearest listed value, in case the saved one isn't on the list.)
+  let i = 0;
+  values.forEach((v, j) => {
+    if (typeof v === 'number' ? Math.abs(v - settings[row.key]) < Math.abs(values[i] - settings[row.key]) : v === settings[row.key]) i = j;
+  });
+  settings[row.key] = values[(i + dir + values.length) % values.length];
+  startAudio();
+  sfx.ui();
   saveSettings();
-  showVolume();
+  if (row.key === 'quality') applyQuality();
+  applySettings();
+  renderSettings();
+}
+
+const settingsList = document.getElementById('settings-list');
+function renderSettings() {
+  const focused = document.activeElement?.dataset?.setting;
+  settingsList.textContent = '';
+  for (const row of SETTING_ROWS) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.setting = row.key;
+    button.innerHTML = `<span>${row.label}</span><span class="setting-value">‹ ${row.show(settings[row.key])} ›</span>`;
+    button.addEventListener('click', (e) => {
+      // (A click on the left part of the value steps back.)
+      const value = button.querySelector('.setting-value').getBoundingClientRect();
+      stepSetting(row, e.clientX && e.clientX < value.left + value.width / 3 ? -1 : 1);
+    });
+    settingsList.append(button);
+    if (row.key === focused) button.focus();
+  }
+}
+
+let settingsFrom = 'title';
+function showSettings(from) {
+  settingsFrom = from;
+  renderSettings();
+  showScreen('settings');
+}
+document.getElementById('menu-settings').addEventListener('click', () => showSettings('title'));
+document.getElementById('pause-settings').addEventListener('click', () => showSettings('pause'));
+document.getElementById('settings-back').addEventListener('click', () => showScreen(settingsFrom));
+document.getElementById('settings-keys').addEventListener('click', () => showControls('settings'));
+window.addEventListener('keydown', (e) => {
+  const row = SETTING_ROWS.find((r) => r.key === document.activeElement?.dataset?.setting);
+  if (!row || screens.settings.hidden || !['ArrowLeft', 'ArrowRight'].includes(e.code)) return;
+  stepSetting(row, e.code === 'ArrowRight' ? 1 : -1);
+  e.preventDefault();
 });
-showVolume();
 
 // Any menu button starts the audio (browsers need a click first) and blips.
 for (const button of document.querySelectorAll('.menu button')) {
   button.addEventListener('click', () => {
     startAudio();
-    setVolume(settings.volume);
     sfx.ui();
   });
 }
-document.getElementById('ready-play').addEventListener('click', () => input.lock());
+document.getElementById('ready-play').addEventListener('click', () => beginPlay());
 document.getElementById('breach-retry').addEventListener('click', () => {
   chapter.restoreCheckpoint();
-  if (noLock) {
+  if (freePlay()) {
     state = 'playing';
     showScreen(null);
     return;
@@ -772,11 +839,17 @@ function pollGamepad() {
     return;
   }
   const down = (i) => !!pad.buttons[i]?.pressed;
+  const x = pad.axes[0] ?? 0;
   const y = pad.axes[1] ?? 0;
-  const now = { up: down(12) || y < -0.6, down: down(13) || y > 0.6, a: down(0), b: down(1) };
+  const now = {
+    up: down(12) || y < -0.6, down: down(13) || y > 0.6, left: down(14) || x < -0.6, right: down(15) || x > 0.6,
+    a: down(0), b: down(1),
+  };
   const pressed = (k) => now[k] && !padWas[k];
   if (pressed('up')) moveFocus(-1);
   if (pressed('down')) moveFocus(1);
+  const row = SETTING_ROWS.find((r) => r.key === document.activeElement?.dataset?.setting);
+  if (row && (pressed('left') || pressed('right'))) stepSetting(row, pressed('right') ? 1 : -1);
   if (pressed('a') && document.activeElement?.tagName === 'BUTTON') document.activeElement.click();
   if (pressed('b')) menuButtons().find((b) => /-(back|no|resume)$/.test(b.id))?.click();
   padWas = now;
@@ -843,6 +916,8 @@ if (look) {
   player.pitch = THREE.MathUtils.degToRad(look[1] ?? 0);
   player.updateCamera();
 }
+// ?probe: a handle for test scripts to read the game's state.
+if (params.has('probe')) window.goobProbe = { player, input, touch, camera, vacuum, settings, goob, get state() { return state; } };
 // ?routes: walking distances along part 2's whole route (testing its
 // length), and whether its pickups are clear of furniture.
 if (params.has('routes')) {
@@ -1323,7 +1398,8 @@ function step(dt) {
       if (d < (closestEver?.d ?? Infinity)) closestEver = { d, a: a.name, b: b.name, t: gameTime, at: `${a.pos.x.toFixed(1)},${a.pos.z.toFixed(1)} / ${b.pos.x.toFixed(1)},${b.pos.z.toFixed(1)}`, wait: `${a.yieldingTo?.name ?? '-'} / ${b.yieldingTo?.name ?? '-'}` };
     }
   }
-  const active = input.locked || noLock;
+  const active = input.locked || freePlay();
+  touch.setVisible(state === 'playing' && !photo.active);
   // Decided once per frame so the key that closes a dialogue can't also jump or interact.
   const controlling = active && !chapter.inputLocked;
 
