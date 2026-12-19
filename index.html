@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>The Goob Infection</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -11,6 +11,7 @@
 </head>
 <body>
   <canvas id="game"></canvas>
+  <div id="touch" hidden></div>
   <div id="photo-banner"></div>
   <div id="hud">
     <div id="visor" hidden></div>
@@ -107,9 +108,7 @@
       <button id="menu-select" type="button" disabled hidden>Chapter select</button>
       <button id="menu-achievements" type="button" disabled>Achievements</button>
       <button id="menu-difficulty" type="button" disabled>Difficulty: Normal</button>
-      <button id="menu-quality" type="button" disabled>Graphics: Auto</button>
-      <button id="menu-volume" type="button" disabled>Volume: 75%</button>
-      <button id="menu-controls" type="button" disabled>Controls</button>
+      <button id="menu-settings" type="button" disabled>Settings</button>
       <button id="menu-quit" type="button" disabled>Quit</button>
     </nav>
     <p class="difficulty-note" id="difficulty-note"></p>
@@ -122,8 +121,7 @@
     <nav class="menu" aria-label="Pause menu">
       <button id="pause-resume" type="button">Resume</button>
       <button id="pause-files" type="button">Files (0/12)</button>
-      <button id="pause-quality" type="button">Graphics: Auto</button>
-      <button id="pause-controls" type="button">Controls</button>
+      <button id="pause-settings" type="button">Settings</button>
       <button id="pause-title" type="button">Quit to title</button>
     </nav>
     <div class="key-guide" id="pause-keys" aria-label="Keys"></div>
@@ -142,6 +140,16 @@
     </div>
     <nav class="menu" aria-label="Files">
       <button id="files-back" type="button">Back to the game</button>
+    </nav>
+  </section>
+
+  <section id="settings" class="screen dim-screen settings-screen" hidden>
+    <h2>Settings</h2>
+    <p class="hint">Click a setting (or press &larr; &rarr;) to change it.</p>
+    <nav class="menu settings-list" id="settings-list" aria-label="Settings"></nav>
+    <nav class="menu" aria-label="Settings">
+      <button id="settings-keys" type="button">Key bindings</button>
+      <button id="settings-back" type="button">Back</button>
     </nav>
   </section>
 

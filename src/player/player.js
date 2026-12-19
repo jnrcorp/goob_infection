@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { settings, lookScale } from '../core/settings.js';
 
 const RADIUS = 0.3;
 const HEIGHT = 1.75;
@@ -12,7 +13,6 @@ const RUN = 5.6;
 const FLY = 8;
 const CROUCH = 1.6;      // crouched walking speed
 const CROUCH_DROP = 0.6; // how much lower your eyes are crouched
-const LOOK = 0.0022;
 const SKIN = 0.001;
 
 // First-person player: a vertical box (radius x height) moved against the
@@ -66,8 +66,8 @@ export class Player {
     if (this.lookTarget) {
       this.turnTowards(this.lookTarget, dt);
     } else if (active) {
-      this.yaw -= input.mouseDX * LOOK;
-      this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - input.mouseDY * LOOK));
+      this.yaw -= input.mouseDX * lookScale();
+      this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - input.mouseDY * lookScale() * (settings.invertY ? -1 : 1)));
     }
     if (this.rig) {
       this.rig.update(dt, input, active, this);
@@ -77,8 +77,10 @@ export class Player {
       return;
     }
     const axis = (pos, neg) => (active ? (input.down(pos) ? 1 : 0) - (input.down(neg) ? 1 : 0) : 0);
-    const forward = axis('KeyW', 'KeyS');
-    const strafe = axis('KeyD', 'KeyA');
+    // (A touch screen's thumbstick moves you by how far it's pushed.)
+    const stick = active && input.stick;
+    const forward = stick ? -stick.y : axis('KeyW', 'KeyS');
+    const strafe = stick ? stick.x : axis('KeyD', 'KeyA');
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
 

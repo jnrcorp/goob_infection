@@ -86,16 +86,35 @@ export function keyName(code) {
   return code;
 }
 
+// With touch controls on, prompts name the on-screen buttons instead.
+const TOUCH_NAMES = {
+  interact: 'Use', crouch: 'Crouch', antidote: 'Spray', vacuum: 'Vacuum', blast: 'Blast', jump: 'Jump',
+  run: 'push the stick all the way', letGo: 'Let go', files: 'Files', distract: 'Marcy', photo: 'O',
+  forward: 'stick up', back: 'stick down', left: 'stick left', right: 'stick right',
+};
+let touchNames = false;
+export function setTouchNames(on) {
+  touchNames = on;
+}
+
 export function keyOf(id) {
+  return touchNames ? TOUCH_NAMES[id] : keyName(bindingOf(id));
+}
+
+// The keyboard or mouse key, even with touch controls on (key lists).
+export function keyboardKeyOf(id) {
   return keyName(bindingOf(id));
 }
 
 // Story text names the default keys ("C to crouch", "(F)", "[E]"...): swap in
 // your keys where you've changed them.
 export function withKeys(text) {
-  if (!text || !settings.bindings || !Object.keys(settings.bindings).length) return text;
+  if (!text || (!touchNames && (!settings.bindings || !Object.keys(settings.bindings).length))) return text;
   const k = (id) => keyOf(id);
-  const lower = (id) => (bindingOf(id).startsWith('Mouse') ? k(id).toLowerCase() : k(id));
+  const lower = (id) => {
+    if (touchNames) return k(id);
+    return bindingOf(id).startsWith('Mouse') ? k(id).toLowerCase() : k(id);
+  };
   const swaps = [
     [/\[E\]/g, () => `[${k('interact')}]`],
     [/\bE: get out\b/g, () => `${k('interact')}: get out`],
@@ -118,13 +137,21 @@ export function withKeys(text) {
     [/\bO for photo mode\b/g, () => `${k('photo')} for photo mode`],
     [/\bO to go back\b/g, () => `${k('photo')} to go back`],
   ];
+  // (Whole phrases read better for the touch buttons.)
+  if (touchNames) {
+    swaps.unshift(
+      [/\bpress X for Marcy to distract one\b/g, () => 'tap Marcy to have her distract one'],
+      [/\bC to crouch\b/g, () => 'tap Crouch to sneak'],
+      [/\b([Pp])ress X\b/g, (m) => `${m[0] === 'P' ? 'Tap' : 'tap'} the Marcy button`],
+    );
+  }
   // Two steps, so one swap's result is never swapped again (left and right
   // mouse traded places, say).
   const found = [];
   let out = text;
   for (const [re, value] of swaps) {
-    out = out.replace(re, () => {
-      found.push(value());
+    out = out.replace(re, (m) => {
+      found.push(value(m));
       return `\u0000${found.length - 1}\u0000`;
     });
   }

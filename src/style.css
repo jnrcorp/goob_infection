@@ -304,6 +304,13 @@ html, body {
   margin-top: 6px;
   font-size: 19px;
   color: var(--goob);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 34px;
+}
+#dialogue-choices .choice {
+  pointer-events: auto;
+  cursor: pointer;
 }
 
 /* A file you're reading: a sheet of paper over the game */
@@ -1189,4 +1196,127 @@ body.photo #hud { visibility: hidden; }
   .title-screen { gap: 18px; }
   .title-screen .menu button { font-size: clamp(17px, 2.6vw, 24px); padding: 2px 18px; }
   .title-screen .difficulty-note { margin-top: -6px; }
+}
+
+/* ---------- Settings screen ---------- */
+.settings-list {
+  width: min(92vw, 520px);
+}
+.settings-list button {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  width: 100%;
+}
+.settings-list button > span:first-of-type {
+  flex: 1;
+  text-align: left;
+}
+.setting-value {
+  white-space: nowrap;
+  opacity: 0.85;
+}
+
+/* ---------- Touch controls ---------- */
+#touch {
+  position: fixed;
+  inset: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.touch-stick {
+  position: absolute;
+  width: 128px;
+  height: 128px;
+  margin: -64px 0 0 -64px;
+  border-radius: 50%;
+  border: 3px solid rgba(160, 255, 120, 0.45);
+  background: rgba(0, 0, 0, 0.18);
+  pointer-events: none;
+}
+.touch-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: rgba(160, 255, 120, 0.55);
+  transform: translate(-50%, -50%);
+}
+.touch-buttons {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  display: grid;
+  grid-template-columns: repeat(3, 66px);
+  gap: 10px;
+  direction: rtl;
+}
+.touch-small {
+  position: absolute;
+  right: max(14px, env(safe-area-inset-right));
+  top: max(12px, env(safe-area-inset-top));
+  display: flex;
+  gap: 8px;
+}
+.touch-button, .touch-pause {
+  direction: ltr;
+  font: 600 13px/1 Inter, system-ui, sans-serif;
+  color: #eaffdf;
+  background: rgba(10, 24, 8, 0.55);
+  border: 2px solid rgba(160, 255, 120, 0.6);
+  border-radius: 50%;
+  width: 66px;
+  height: 66px;
+  padding: 0;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.touch-button.big {
+  grid-row: span 2;
+  height: 142px;
+  border-radius: 40px;
+  font-size: 15px;
+}
+.touch-button.on {
+  background: rgba(120, 230, 70, 0.6);
+  color: #061004;
+}
+.touch-small .touch-button, .touch-pause {
+  width: auto;
+  min-width: 52px;
+  height: 36px;
+  border-radius: 18px;
+  padding: 0 12px;
+}
+/* On a phone the HUD gets out of the thumbs' way a little. */
+body.touch #goob-hud {
+  transform: scale(0.8);
+  transform-origin: bottom left;
+}
+@media (max-height: 480px) {
+  body.touch #goob-hud { transform: scale(0.62); }
+  body.touch #location, body.touch #objective { font-size: 15px; }
+  body.touch #objective { top: 36px; }
+}
+/* With touch controls the key lists give way to how touch works. */
+body.touch #title-keys { font-size: 0; }
+body.touch #title-keys::after {
+  content: "Left thumb: move (push all the way to run) · drag anywhere else: look · buttons on the right do the rest";
+  font-size: 15px;
+}
+body.touch #pause-keys { display: none; }
+/* Phones held sideways: everything smaller, and a screen that still doesn't
+   fit scrolls instead of being cut off. */
+.screen { overflow-y: auto; justify-content: safe center; }
+@media (max-height: 560px) {
+  .screen { gap: 10px; padding: 8px 16px; }
+  .screen h1 { font-size: clamp(28px, 9vh, 60px); text-shadow: 3px 3px 0 #2a8a1a; }
+  .screen h2 { font-size: clamp(24px, 8vh, 40px); }
+  .menu { gap: 0; }
+  .menu button, .title-screen .menu button { font-size: clamp(15px, 4.4vh, 22px); padding: 1px 14px; }
+  .screen .hint, .screen .difficulty-note { font-size: 13px; margin-top: 0; }
 }

@@ -69,7 +69,19 @@ export class Dialogue {
 
     // Last line fully shown and there's a decision to make: show the options.
     if (this.choices && this.onLastLine && lineDone && this.choicesEl.hidden) {
-      this.choicesEl.textContent = this.choices.map((c, i) => `[${i + 1}] ${c}`).join('     ');
+      // (Each one can be tapped too, for touch screens.)
+      this.choicesEl.textContent = '';
+      this.tapped = -1;
+      this.choices.forEach((c, i) => {
+        const el = document.createElement('span');
+        el.className = 'choice';
+        el.textContent = `[${i + 1}] ${c}`;
+        el.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          this.tapped = i;
+        });
+        this.choicesEl.append(el);
+      });
       this.choicesEl.hidden = false;
       this.moreEl.hidden = true;
     }
@@ -81,7 +93,8 @@ export class Dialogue {
     }
 
     if (!this.choicesEl.hidden) {
-      const picked = CHOICE_KEYS.findIndex((k, i) => i < this.choices.length && input.wasPressed(k));
+      let picked = CHOICE_KEYS.findIndex((k, i) => i < this.choices.length && input.wasPressed(k));
+      if (this.tapped >= 0) picked = this.tapped;
       if (picked >= 0) this.finish(picked);
       return;
     }
