@@ -1064,3 +1064,129 @@ body.photo #hud { visibility: hidden; }
   0% { background: rgba(255, 255, 255, 0.95); color: #111; }
   100% { background: rgba(0, 0, 0, 0.45); color: #e8f2ea; }
 }
+
+/* Screens ease in (each time one is shown: it was display:none before). */
+.screen:not([hidden]) {
+  animation: screen-in 0.22s ease-out;
+}
+@keyframes screen-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Hit: a red glow from the edges of the screen, fading (see ScreenFx.hurt). */
+#hurt {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, rgba(255, 0, 0, 0) 45%, rgba(220, 20, 10, 0.55) 80%, rgba(160, 0, 0, 0.85) 100%);
+}
+
+/* An achievement earned: slides in at the top right. */
+#achievement {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 300px;
+  padding: 10px 16px;
+  background: #0b2a06;
+  border: 3px solid var(--goob);
+  box-shadow: 4px 4px 0 #000;
+  color: var(--text);
+  pointer-events: none;
+}
+#achievement.show { animation: achievement-in 4.5s ease-out forwards; }
+@keyframes achievement-in {
+  0% { transform: translateX(120%); }
+  8%, 88% { transform: none; opacity: 1; }
+  100% { transform: none; opacity: 0; }
+}
+.achievement-kicker {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--goob);
+}
+#achievement-title { font-size: 19px; }
+#achievement-text { font-size: 14px; opacity: 0.85; }
+
+/* The achievements list. */
+.achievement-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 8px;
+  width: min(92vw, 1000px);
+  max-height: 58vh;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+}
+.achievement-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 2px solid rgba(232, 234, 223, 0.25);
+}
+.achievement-list li b { font-size: 17px; }
+.achievement-list li span { font-size: 14px; opacity: 0.8; }
+.achievement-list li.earned { border-color: var(--goob); }
+.achievement-list li.earned b { color: var(--goob); }
+.achievement-list li.earned b::before { content: "\2714\00a0"; }
+.achievement-list li.locked { opacity: 0.55; }
+
+/* Chapter select: one column per chapter. */
+.select-columns {
+  display: flex;
+  gap: 32px;
+  width: min(92vw, 1000px);
+  max-height: 60vh;
+  text-align: left;
+}
+.select-column {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.screen .select-column h3 {
+  margin: 0 0 8px;
+  color: var(--goob);
+  text-transform: uppercase;
+}
+.select-list {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.select-list button {
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+  color: var(--text);
+  background: none;
+  border: 0;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+.select-list button:hover,
+.select-list button:focus-visible {
+  outline: none;
+  color: #0b2a06;
+  background: var(--goob);
+}
+.screen .files-collect { margin-top: -18px; }
+
+/* The title menu has a lot in it now: a touch smaller on short screens. */
+@media (max-height: 820px) {
+  .title-screen { gap: 18px; }
+  .title-screen .menu button { font-size: clamp(17px, 2.6vw, 24px); padding: 2px 18px; }
+  .title-screen .difficulty-note { margin-top: -6px; }
+}

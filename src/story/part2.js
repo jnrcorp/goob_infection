@@ -624,8 +624,11 @@ export class Part2 {
     if (ch1.busy || amount <= 0 || ch1.god) return;
     player.suit = Math.max(0, player.suit - amount);
     player.shakeFor(0.3);
-    ch1.fx.flash('#6cff4a', 0.4);
+    player.kick();
+    ch1.fx.flash('#6cff4a', 0.25);
+    ch1.fx.hurt(0.8);
     sfx.hurt();
+    ch1.sidekick.react('hit');
     if (player.suit <= 0) ch1.breach();
   }
 

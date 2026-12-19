@@ -234,16 +234,35 @@ export class Player {
     this.shake = Math.max(this.shake ?? 0, seconds);
   }
 
+  // A hit knocks your view: up a little, and rolled away from where it came
+  // from (from: a point, or nothing).
+  kick(from = null) {
+    this.kickAmount = 1;
+    this.kickRoll = 0;
+    if (!from) return;
+    const dx = from.x - this.pos.x;
+    const dz = from.z - this.pos.z;
+    // (Right of you is (cos yaw, -sin yaw).)
+    const side = dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw);
+    this.kickRoll = side > 0 ? 1 : -1;
+  }
+
   updateCamera(dt = 0) {
     const bob = this.noclip ? 0 : Math.sin(this.bob * 2) * 0.03;
     this.camera.position.set(this.pos.x, this.pos.y + this.eyeHeight + bob, this.pos.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
+    if (this.kickAmount > 0) {
+      const k = this.kickAmount * this.kickAmount;
+      this.camera.rotation.x += 0.06 * k;
+      this.camera.rotation.z += 0.05 * k * this.kickRoll;
+      this.kickAmount = Math.max(0, this.kickAmount - dt * 3.5);
+    }
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - dt);
       const s = Math.min(1, this.shake) * 0.05;
       this.camera.position.x += (Math.random() - 0.5) * s;
       this.camera.position.y += (Math.random() - 0.5) * s;
-      this.camera.rotation.z = (Math.random() - 0.5) * s;
+      this.camera.rotation.z += (Math.random() - 0.5) * s;
     }
   }
 }

@@ -58,6 +58,8 @@ export class Elevator {
     // Who else rides along (people standing in the car): a list of things
     // with a `pos`. (The player and the bins ride on the car floor itself.)
     this.riders = () => [];
+    // Someone holding the doors (Marcy, on Easy: see story/sidekick.js).
+    this.holdOpen = () => false;
 
     const { x0, x1, z0, z1 } = def;
     const cx = (x0 + x1) / 2;
@@ -337,10 +339,10 @@ export class Elevator {
         break;
       case 'open':
         this.timer -= dt;
-        if (this.timer <= 0 && !this.playerInDoorway(player)) this.phase = 'closing';
+        if (this.timer <= 0 && !this.playerInDoorway(player) && !this.holdOpen(this)) this.phase = 'closing';
         break;
       case 'closing':
-        if (this.playerInDoorway(player)) {
+        if (this.playerInDoorway(player) || this.holdOpen(this)) {
           this.phase = 'opening';
           break;
         }

@@ -7,6 +7,10 @@
 let ctx = null;
 let master = null;
 let noiseBuffer = null;
+// One-shots go through fxBus: dry to the mix, and through a reverb (wet)
+// whose level follows the room you're in (setReverb).
+let fxBus = null;
+let wet = null;
 const loops = {};
 const listener = { x: 0, y: 0, z: 0, yaw: 0 };
 let volume = 0.7;
@@ -34,7 +38,32 @@ export function startAudio() {
     brown = (brown + 0.02 * (Math.random() * 2 - 1)) / 1.02;
     data[i] = (Math.random() * 2 - 1) * 0.7 + brown * 3;
   }
+  fxBus = ctx.createGain();
+  fxBus.connect(master);
+  const reverb = ctx.createConvolver();
+  reverb.buffer = impulse(2.4);
+  wet = ctx.createGain();
+  wet.gain.value = 0;
+  fxBus.connect(reverb).connect(wet).connect(master);
   buildLoops();
+}
+
+// A made-up room echo: stereo noise dying away over `seconds`.
+function impulse(seconds) {
+  const n = Math.floor(ctx.sampleRate * seconds);
+  const buf = ctx.createBuffer(2, n, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 3.2;
+  }
+  return buf;
+}
+
+// How echoey it is where you are: 0 (carpet, outdoors) to about 0.6 (a
+// concrete stairwell). Call every frame; it fades.
+export function setReverb(amount) {
+  if (!wet) return;
+  wet.gain.setTargetAtTime(amount, ctx.currentTime, 0.4);
 }
 
 export function setVolume(v) {
@@ -75,7 +104,7 @@ function output(pos, gain = 1, range = 18) {
   const g = ctx.createGain();
   if (!pos) {
     g.gain.value = gain;
-    g.connect(master);
+    g.connect(fxBus);
     return g;
   }
   const dx = pos.x - listener.x;
@@ -88,7 +117,7 @@ function output(pos, gain = 1, range = 18) {
   // Listener faces -z at yaw 0; right is +x.
   const right = dx * Math.cos(listener.yaw) - dz * Math.sin(listener.yaw);
   panner.pan.value = Math.max(-0.9, Math.min(0.9, right / Math.max(dist, 1)));
-  g.connect(panner).connect(master);
+  g.connect(panner).connect(fxBus);
   return g;
 }
 
@@ -394,7 +423,29 @@ export function setEngine(revs) {
 
 export const sfx = {
   ui: () => tone({ type: 'square', freq: 880, to: 1320, dur: 0.06, gain: 0.05 }),
-  step: (pos) => burst({ type: 'lowpass', freq: 500, dur: 0.07, gain: 0.07, pos, range: 10 }),
+  // Footsteps sound like what you're walking on (a room's floor material).
+  step: (pos, surface = 'concrete') => {
+    const pitch = 0.9 + Math.random() * 0.2;
+    if (surface === 'carpet' || surface === 'carpetRed') {
+      burst({ type: 'lowpass', freq: 320 * pitch, dur: 0.06, gain: 0.05, pos, range: 8 });
+    } else if (surface === 'tile' || surface === 'linoleum') {
+      burst({ type: 'lowpass', freq: 450 * pitch, dur: 0.05, gain: 0.06, pos, range: 10 });
+      burst({ type: 'bandpass', freq: 2600 * pitch, q: 1.6, dur: 0.025, gain: 0.05, pos, range: 10 });
+    } else if (surface === 'freezerFloor') {
+      // Steel plate: a dull clank.
+      burst({ type: 'lowpass', freq: 500 * pitch, dur: 0.06, gain: 0.06, pos, range: 10 });
+      tone({ type: 'triangle', freq: 420 * pitch, to: 380 * pitch, dur: 0.09, gain: 0.025, pos, range: 10 });
+    } else {
+      // Concrete, asphalt: gritty.
+      burst({ type: 'lowpass', freq: 520 * pitch, dur: 0.07, gain: 0.065, pos, range: 10 });
+      burst({ type: 'bandpass', freq: 1500 * pitch, q: 0.7, dur: 0.04, gain: 0.03, pos, range: 10 });
+    }
+  },
+  // The tank's full: a long gurgling slurp.
+  slurp: () => {
+    burst({ type: 'bandpass', freq: 300, to: 1300, q: 3, dur: 0.55, gain: 0.22, attack: 0.03 });
+    [0, 0.12, 0.22, 0.34].forEach((d, i) => tone({ type: 'sine', freq: 260 + i * 70, to: 520 + i * 90, dur: 0.07, gain: 0.08, delay: d }));
+  },
   door: (pos) => {
     tone({ type: 'sawtooth', freq: 140, to: 95, dur: 0.35, gain: 0.04, attack: 0.05, pos });
     burst({ type: 'lowpass', freq: 300, dur: 0.12, gain: 0.12, pos, delay: 0.3 });

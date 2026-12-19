@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { withKeys } from '../core/bindings.js';
+import { unlock } from '../core/achievements.js';
 
 const LOOK = 0.0022;
 const SPEED = 4;
@@ -104,6 +105,7 @@ export class PhotoMode {
     a.download = `goob-${t.getFullYear()}${pad(t.getMonth() + 1)}${pad(t.getDate())}-${pad(t.getHours())}${pad(t.getMinutes())}${pad(t.getSeconds())}.png`;
     a.href = url;
     a.click();
+    unlock('photo');
     if (this.banner) {
       this.banner.classList.remove('flash');
       void this.banner.offsetWidth;

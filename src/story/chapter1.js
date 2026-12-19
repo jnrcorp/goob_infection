@@ -1,3 +1,4 @@
+import { unlock } from '../core/achievements.js';
 import { BOSS_BRIEFING, BOSS_ROUTE, CURED_LINES, DALE_CALL, DALE_THANKS } from '../npc/cast.js';
 import { BUILDING } from '../world/building.js';
 import { createAntidoteProp, createBins, createVacuumRack } from '../goob/bins.js';
@@ -230,6 +231,7 @@ export class Chapter1 {
   // Which chapter: 1 (The Infection) or 2 (The True Facility).
   start(chapter = 1) {
     this.chapter = chapter;
+    this.breaches = 0;
     this.sidekick.release();
     this.ch2.stop();
     for (const npc of this.cast.all) {
@@ -434,6 +436,11 @@ export class Chapter1 {
       return;
     }
     if (this.dialogue.active || this.busy) return;
+    // (Marcy has options, on Easy and Normal.)
+    if (this.sidekick.is(npc) && this.sidekick.canTalk()) {
+      this.sidekick.talk();
+      return;
+    }
     const token = this.token;
     npc.talking = true;
     this.player.lookTarget = npc.headPoint;
@@ -559,6 +566,8 @@ export class Chapter1 {
     item.taken = true;
     item.sync();
     this.vacuum.upgrade(item.kind);
+    this.sidekick.react('upgrade');
+    if (this.upgrades.every((u) => u.taken)) unlock('upgrades');
     this.hud.toast(`${item.toast} Checkpoint saved.`, 3.5);
     this.saveCheckpoint();
   }
@@ -583,7 +592,7 @@ export class Chapter1 {
 
   binEnabled(bin) {
     if (this.busy || bin.loaded) return false;
-    if (this.state === 'SECURE') return !this.hauler.carrying;
+    if (this.state === 'SECURE') return !this.hauler.carrying && bin !== this.hauler.towed;
     return this.vacuum.equipped && (this.state === 'GET_VACUUM' || this.state === 'CLEANUP' || this.state === 'C2_CLEANUP');
   }
 
@@ -736,9 +745,11 @@ export class Chapter1 {
 
   cureNpc(npc) {
     if (this.chapter === 2) {
-      this.ch2.cured(npc);
+      if (this.ch2.cured(npc)) unlock('firstCure');
       return;
     }
+    unlock('firstCure');
+    if (npc.tough) unlock('hank');
     npc.cure(CURED_LINES[npc.name] ?? CURED_LINES.default);
     sfx.cure(npc.pos);
     this.fx.flash('#8fd8ff', 0.3);
@@ -773,6 +784,7 @@ export class Chapter1 {
   async readFile(item) {
     item.found = true;
     sfx.pickup();
+    if (this.chapter === 1 && this.filesFound === this.files.length) unlock('files1');
     this.onFileFound?.(item.file);
     await this.reader.open(item.file);
     this.sidekick.onFileRead();
@@ -1015,8 +1027,11 @@ export class Chapter1 {
     const before = this.player.suit;
     this.player.suit = Math.max(0, before - INFECTED.damage * (npc.tough?.damage ?? 1));
     this.player.shakeFor(0.35);
-    this.fx.flash('#ff3a2a', 0.45);
+    this.player.kick(npc.pos);
+    this.fx.flash('#ff3a2a', 0.2);
+    this.fx.hurt(npc.tough ? 1.4 : 1);
     sfx.hurt();
+    this.sidekick.react('hit');
     const after = this.player.suit;
     if (after <= 0) {
       this.breach();
@@ -1028,6 +1043,7 @@ export class Chapter1 {
   }
 
   async breach() {
+    this.breaches++; // (for the Airtight achievement: see main.js endChapter)
     const token = this.token;
     this.busy = true;
     this.hauler.drop();

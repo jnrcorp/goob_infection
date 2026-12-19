@@ -157,6 +157,8 @@ export function buildBuilding(baseCtx) {
 
   return {
     spawn: BUILDING.spawn,
+    // The merged static geometry, split by floor (see showStaticAround).
+    staticMeshes: b.meshes,
     rooms,
     doors,
     elevator,

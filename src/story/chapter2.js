@@ -1,3 +1,4 @@
+import { unlock } from '../core/achievements.js';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { Guard } from './guards.js';
@@ -469,6 +470,7 @@ export class Chapter2 {
     this.keycard.visible = false;
     this.controlDoor.locked = null;
     sfx.pickup();
+    if (this.ghost) unlock('ghost');
     this.hud.toast('Got the keycard. The control room’s at the east end of the corridor.', 3);
     this.ch1.setState('C2_CONTROL', OBJECTIVES.C2_CONTROL);
     this.saveCheckpoint();
@@ -558,6 +560,7 @@ export class Chapter2 {
   }
 
   cureVoss() {
+    unlock('voss');
     this.voss.cure();
     sfx.cure(this.voss.pos);
     this.fx.flash('#8fd8ff', 0.3);
@@ -571,6 +574,9 @@ export class Chapter2 {
     item.taken = true;
     item.sync();
     this.applyExtra(item.kind);
+    this.ch1.sidekick.react('upgrade');
+    if (this.badgesFound === BADGES.length) unlock('badges');
+    if (this.extras.filter((e) => e.kind !== 'badge').every((e) => e.taken)) unlock('extras');
     if (item.kind === 'badge') {
       const found = this.badgesFound;
       const all = found === BADGES.length;
@@ -625,6 +631,7 @@ export class Chapter2 {
     const secret = this.world.secretElevator;
     if (state === 'C2_RIDE' && this.player.pos.y < -11 && secret.current === 0 && secret.phase !== 'moving') {
       this.ch1.setState('C2_KEYCARD', OBJECTIVES.C2_KEYCARD);
+      this.ghost = true; // (until you're caught: the Ghost achievement)
       this.hud.toast('B3. There is no B2. The air smells like goob and floor polish.', 3.5);
       this.saveCheckpoint();
     }
@@ -661,6 +668,7 @@ export class Chapter2 {
 
   async caught() {
     this.caughtBusy = true;
+    this.ghost = false;
     const token = this.ch1.token;
     sfx.klaxon();
     this.hud.toast('"Hey! Stop right there!" Security caught you.', 3);

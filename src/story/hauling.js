@@ -17,12 +17,15 @@ export class BinHauler {
     Object.assign(this, { bins, player, collision, hud, onLoaded });
     this.ignore = new Set([...sightIgnore, ...bins.map((b) => b.collider)]);
     this.carried = null;
+    // A bin someone else is pushing (Marcy: see story/sidekick.js).
+    this.towed = null;
     this.canSend = () => false; // main.js turns this on in debug mode
     this.reset();
   }
 
   reset() {
     this.drop();
+    this.towed = null;
     for (const bin of this.bins) {
       bin.loaded = false;
       this.place(bin, bin.spot.x, bin.spot.y, bin.spot.z);
@@ -67,7 +70,7 @@ export class BinHauler {
   // in the elevator rides up and down with the car.
   settle() {
     for (const bin of this.bins) {
-      if (bin === this.carried || bin.loaded) continue;
+      if (bin === this.carried || bin === this.towed || bin.loaded) continue;
       const p = bin.group.position;
       const ground = this.collision.groundAt(p.x, p.z, p.y, 0.2, 0.45, new Set([bin.collider]));
       if (ground > -Infinity && Math.abs(ground - p.y) > 1e-4) this.place(bin, p.x, ground, p.z);
@@ -99,12 +102,20 @@ export class BinHauler {
     bin.group.rotation.y += dt * this.player.vel.length() * 0.6;
 
     const b = bin.group.position;
-    if (b.x > FREEZER.x0 && b.x < FREEZER.x1 && b.z > FREEZER.z0 && b.z < FREEZER.z1 && b.y < FREEZER.maxY) this.load(bin);
+    if (this.inFreezer(b)) this.load(bin);
   }
 
+  // Is this point inside the freezer (a bin there counts as loaded)?
+  inFreezer(p) {
+    return p.x > FREEZER.x0 && p.x < FREEZER.x1 && p.z > FREEZER.z0 && p.z < FREEZER.z1 && p.y < FREEZER.maxY;
+  }
+
+  // (Pushed by you, or by Marcy: see story/sidekick.js.)
   load(bin) {
-    this.carried = null;
-    this.player.speedScale = 1;
+    if (this.carried === bin) {
+      this.carried = null;
+      this.player.speedScale = 1;
+    }
     bin.loaded = true;
     const slot = SLOTS[this.loadedCount - 1] ?? SLOTS[SLOTS.length - 1];
     this.place(bin, slot.x, 0, slot.z);
@@ -118,6 +129,7 @@ export class BinHauler {
 
   restore(list) {
     this.drop();
+    this.towed = null;
     list.forEach((s, i) => {
       const bin = this.bins[i];
       bin.loaded = s.loaded;

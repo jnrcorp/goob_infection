@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Person } from './person.js';
+import { cureBurst } from '../render/bursts.js';
 import { InfectedBrain, INFECTED, TOUGH } from './infectedBrain.js';
 
 const WALK_SPEED = 1.3;
@@ -178,6 +179,7 @@ export class NPC {
   // They walk back to their usual spot (their desk, the break room, the
   // dock...) and pick up their normal routine: typing, sitting, laps.
   cure(lines) {
+    cureBurst(this.pos);
     this.mode = 'returning';
     this.cured = true;
     this.brain = null;
