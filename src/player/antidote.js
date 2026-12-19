@@ -18,6 +18,7 @@ export class Antidote {
     this.spraying = false;
     this.onCure = null;
     this.progress = new Map(); // npc -> seconds of spray so far
+    this.strength = 1; // 2 with chapter 2's antidote concentrate
 
     this.mist = [];
     this.mistMesh = new THREE.InstancedMesh(
@@ -71,7 +72,7 @@ export class Antidote {
       if (this.collision.raycast(origin, to, dist, this.sightIgnore) < dist) continue;
       // + fade cancels the drop applied above, since they're being sprayed.
       const t = (this.progress.get(npc) ?? 0) + dt * (1 + ANTIDOTE.fade);
-      const need = ANTIDOTE.cureTime * (npc.tough?.cure ?? 1); // (a tough one takes longer)
+      const need = ANTIDOTE.cureTime * (npc.tough?.cure ?? 1) / this.strength; // (a tough one takes longer)
       if (t >= need) {
         this.progress.delete(npc);
         this.onCure?.(npc);

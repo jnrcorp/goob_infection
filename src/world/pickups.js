@@ -31,9 +31,11 @@ export function createDuctTape(ctx, spots, { enabled, onTake }) {
   });
 }
 
-// Hidden vacuum upgrades (chapter 1): an XL tank and a turbo nozzle, lying
-// about where you'd only find them by looking. spots: [{ kind: 'tank' |
-// 'nozzle', x, y, z, label }]. { enabled(item), onTake(item) } as for tape.
+// Hidden extras, lying about where you'd only find them by looking: chapter
+// 1's vacuum upgrades (an XL tank, a turbo nozzle) and chapter 2's (quiet
+// boots, antidote concentrate, the missing employees' badges). spots: [{ kind: 'tank' |
+// 'nozzle' | 'boots' | 'concentrate' | 'badge', x, y, z, label }].
+// { enabled(item), onTake(item) } as for tape.
 // item.taken hides it; item.shown(on) hides it too, without taking it
 // (chapter 2 has none of this).
 export function createUpgrades(ctx, spots, { enabled, onTake }) {
@@ -58,6 +60,33 @@ export function createUpgrades(ctx, spots, { enabled, onTake }) {
       add(new THREE.CylinderGeometry(0.205, 0.205, 0.05, 18), 'steel', 0, 0.55, 0);
       add(new THREE.CylinderGeometry(0.21, 0.21, 0.06, 18), 'red', 0, 0.3, 0);
       add(new THREE.CylinderGeometry(0.05, 0.05, 0.08, 10), 'steel', 0, 0.62, 0);
+    } else if (spot.kind === 'boots') {
+      // A pair of soft grey boots with thick rubber soles.
+      for (const sx of [-0.1, 0.1]) {
+        add(new THREE.BoxGeometry(0.11, 0.05, 0.28), 'rubber', sx, 0.025, 0);
+        add(new THREE.BoxGeometry(0.1, 0.16, 0.12), 'metal', sx, 0.13, -0.07);
+        add(new THREE.BoxGeometry(0.1, 0.07, 0.16), 'metal', sx, 0.085, 0.06);
+      }
+    } else if (spot.kind === 'concentrate') {
+      // A small bottle of antidote concentrate, glowing blue.
+      add(new THREE.CylinderGeometry(0.06, 0.06, 0.2, 14), 'lightBlue', 0, 0.1, 0);
+      add(new THREE.CylinderGeometry(0.025, 0.03, 0.06, 10), 'steel', 0, 0.23, 0);
+      add(new THREE.CylinderGeometry(0.062, 0.062, 0.05, 14), 'fridge', 0, 0.1, 0);
+      // (A bigger invisible box to aim at: it's small.)
+      const pick = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.32, 0.3), new THREE.MeshBasicMaterial({ visible: false }));
+      pick.position.set(0, 0.15, 0);
+      group.add(pick);
+      parts.push(pick);
+    } else if (spot.kind === 'badge') {
+      // An employee badge on its lanyard, dropped on the floor.
+      add(new THREE.BoxGeometry(0.07, 0.006, 0.1), 'fridge', 0, 0.004, 0);
+      add(new THREE.BoxGeometry(0.05, 0.007, 0.03), 'lightBlue', 0, 0.005, -0.02);
+      add(new THREE.BoxGeometry(0.02, 0.004, 0.3), 'red', 0.03, 0.002, 0.18, 0, 0);
+      // (A bigger invisible box to aim at: it's tiny.)
+      const pick = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.1, 0.45), new THREE.MeshBasicMaterial({ visible: false }));
+      pick.position.set(0, 0.05, 0.08);
+      group.add(pick);
+      parts.push(pick);
     } else {
       // A long steel nozzle lying on the floor, flared at the end, red grip.
       add(new THREE.CylinderGeometry(0.045, 0.045, 0.55, 12), 'steel', 0, 0.05, 0, 0, Math.PI / 2);

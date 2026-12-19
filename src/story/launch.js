@@ -36,6 +36,17 @@ const CAR_PARK = { x: 60, z: 9, heading: -Math.PI / 2 };
 const PLAYER_PARK = { x: 61, y: 0, z: 7.4, yaw: -Math.PI / 2 };
 const ARRIVE_X = 56;
 // The cargo: cast members the rest of the chapter hasn't used. infected: comes out green.
+// What they say after the first thing, if you talk to them again.
+const POD_MORE = {
+  Priya: 'There was a window in the jar. I watched them load the rocket. Victoria’s up on the gantry, Champ.',
+  Mo: 'The bunker door has a code. The guards scribble bits of it everywhere: their post, the hangar whiteboard. And Rex set it.',
+  Earl: 'If that fuel goes, this whole lot goes with it. The depot valves close in an order. I read the labels from inside a jar.',
+  Carla: 'The rocket makes the same noise as the copier. I’m quitting. Both of them.',
+  Chip: 'The executive comp plan included \u201cone free trip to Mars\u201d. I thought it was a perk.',
+  Terry: 'Launch control won’t take an abort. Of course it won’t. You’ll have to do it the hard way.',
+  Sal: 'I came to fix the vending machine. It’s still broken. Everything here is broken.',
+  Dwayne: 'I drove the last load out here myself. I am not proud. I am, however, very good at reversing.',
+};
 const PODS = [
   { name: 'Priya', line: 'I was in a jar. I was in a JAR, Champ.' },
   { name: 'Mo', line: 'They told us it was a team-building retreat.' },
@@ -554,7 +565,7 @@ export class Launch {
     npc.yaw = Math.PI / 2;
     npc.cured = true;
     npc.talkable = true;
-    npc.lines = [line ?? 'Thank you, Champ.'];
+    npc.lines = [line ?? 'Thank you, Champ.', ...(POD_MORE[npc.name] ? [POD_MORE[npc.name]] : [])];
     npc.lineIndex = 0;
   }
 
@@ -608,7 +619,7 @@ export class Launch {
     npc.cured = true; // (walks with collision and opens doors)
     npc.mode = 'stand';
     npc.talkable = true;
-    npc.lines = [pod.line];
+    npc.lines = [pod.line, ...(POD_MORE[pod.name] ? [POD_MORE[pod.name]] : [])];
     npc.lineIndex = 0;
     npc.speed = 1.9;
     npc.person.setInfected(false);

@@ -349,7 +349,7 @@ export class Chapter1 {
     this.ch2.update(dt);
     this.ending.update(dt);
     this.updateReinfection(dt);
-    this.sidekick.update(dt);
+    this.sidekick.update(dt, input, active && !this.inputLocked);
     this.spill.update(dt);
     this.hauler.update(dt, input, active && !this.inputLocked);
 

@@ -17,6 +17,8 @@ export const ACTIONS = [
   { id: 'antidote', label: 'Spray the antidote (hold)', code: 'KeyF' },
   { id: 'letGo', label: 'Let go of a bin', code: 'KeyQ' },
   { id: 'files', label: 'Files', code: 'KeyJ' },
+  { id: 'distract', label: 'Marcy: distract the nearest guard (chapter 2)', code: 'KeyX' },
+  { id: 'photo', label: 'Photo mode', code: 'KeyO' },
 ];
 // Keys that can't be bound (menus and debugging use them).
 export const RESERVED = new Set(['Escape', 'Backquote']);
@@ -110,6 +112,11 @@ export function withKeys(text) {
     [/\bQ lets go\b/g, () => `${k('letGo')} lets go`],
     [/\(Q\)/g, () => `(${k('letGo')})`],
     [/'J'/g, () => `'${k('files')}'`],
+    [/\bPress X\b/g, () => `Press ${k('distract')}`],
+    [/\bpress X\b/g, () => `press ${k('distract')}`],
+    [/\(X\)/g, () => `(${k('distract')})`],
+    [/\bO for photo mode\b/g, () => `${k('photo')} for photo mode`],
+    [/\bO to go back\b/g, () => `${k('photo')} to go back`],
   ];
   // Two steps, so one swap's result is never swapped again (left and right
   // mouse traded places, say).

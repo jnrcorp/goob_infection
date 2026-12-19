@@ -28,7 +28,7 @@ const KIM_REACH = 1.8;                      // infected this close stop her work
 // Infected who come for her: cast members the escort will meet again later.
 // (The rooms they come out of have their doors flung open when it starts.)
 const WAVES = [
-  { at: 0, name: 'Tom', x: 1.5, z: 11.6 }, { at: 0, name: 'Marcy', x: 6, z: 15.2 },
+  { at: 0, name: 'Tom', x: 1.5, z: 11.6 }, { at: 0, name: 'Dale', x: 6, z: 15.2 },
   { at: 8, name: 'Janet', x: 21, z: 15.5 }, { at: 16, name: 'Walt', x: 4, z: 6 },
   { at: 26, name: 'Gus', x: 11, z: 6 }, { at: 36, name: 'Pat', x: 23, z: 11.5 },
 ];

@@ -72,17 +72,26 @@ const EVIDENCE = [
 ];
 // Goob left when the cleanup counts as done (liters; a few stray drops are fine).
 const CLEAN_ENOUGH = 10;
+// What the night shift say once cured (pointing at what's still to come).
+const NIGHT_SHIFT_LINES = {
+  Hank: ['I came back to mop. Why did I come back to mop?', 'The roof key’s on my belt. Take it. Whatever’s up there, I’m not going.'],
+  Rhonda: ['Hon, I was only covering the night desk. Never again.', 'Victoria went up in the elevator with a suitcase. A big one. Heading for the roof.'],
+  Brad: ['I was in a meeting. With myself. For hours.', 'Her guards kept talking about \u201cthe truck in the yard\u201d. A getaway truck, I bet.'],
+  Olu: ['Slide forty-two was me. I was the slide.', 'Slide forty-three was a rocket. I thought it was a metaphor. It was not a metaphor.'],
+  Deb: ['The coffee’s ruined. Everything’s ruined.', 'There are more of us hiding in the 1F break room. Somebody’s going to have to walk them out.'],
+  Stan: ['Laps of B1. In the dark. As a goob.', 'If she gets past the loading yard’s east gate, that’s her launch site. Don’t let her get that far.'],
+};
 const ROOF_LOCKED = 'The ROOF button won’t light. It needs a key. (Hank the janitor has one.)';
 const ROOF_ARRIVAL = { x: 16.5, y: 12, z: 11.6, yaw: Math.PI };
 const BOSS_START = { x: 7, z: 16 };
 
 const OBJECTIVES = {
   C2_TRANSMITTERS: (left) => `Smash Victoria’s suit-override transmitters (${4 - left.length}/4): ${left.join(', ')}. Avoid her night security (C to crouch).`,
-  C2_CLEANUP: (liters) => `The restarted vats flooded HQ. Vacuum up the goob and empty your tank into the yellow bins (${Math.max(0, Math.ceil(liters - CLEAN_ENOUGH))} L to go). The HUD shows each floor.`,
+  C2_CLEANUP: (liters, next) => `The restarted vats flooded HQ. Vacuum up the goob and empty your tank into the yellow bins (${Math.max(0, Math.ceil(liters - CLEAN_ENOUGH))} L to go). The HUD shows each floor.${next ? ` Nearest: ${next}.` : ''}`,
   C2_BLOB: (left) => `The vats spat something out in the B1 goob lab: Batch 8. Vacuum it up (${Math.ceil(left)} L left; empty the tank in the hall bin when it fills). A blast stuns it, and a stunned blob comes up faster.`,
   C2_HOSTAGES: (left) => `Her security took hostages. Untie them: ${left.join(', ')}. Each has a guard (C to crouch, right mouse to knock one out).`,
-  C2_EVIDENCE: (found) => `She shredded her records on the way out. Find the scraps scattered around HQ (${found}/${EVIDENCE.length}) for the case against her.`,
-  C2_NIGHTSHIFT: (cured) => `Cure the infected night shift (${cured}/${NIGHT_SHIFT.length}) with the antidote (F). Hank the janitor has the roof key.`,
+  C2_EVIDENCE: (found, next) => `She shredded her records on the way out. Find the scraps scattered around HQ (${found}/${EVIDENCE.length}) for the case against her.${next ? ` Nearest: ${next}.` : ''}`,
+  C2_NIGHTSHIFT: (cured, next) => `Cure the infected night shift (${cured}/${NIGHT_SHIFT.length}) with the antidote (F). Hank the janitor has the roof key.${next ? ` Nearest still infected: ${next}.` : ''}`,
   C2_ROOF: 'You have the roof key. Take the elevator up to the roof.',
   C2_BOSS: (armor) => `Stop Victoria. Blast her with the vacuum (right mouse), then spray her with the antidote (F) while she’s stunned. Armor: ${armor}/5.`,
 };
@@ -317,9 +326,27 @@ export class Part2 {
 
   objectiveFor(state) {
     if (state === 'C2_TRANSMITTERS') return OBJECTIVES.C2_TRANSMITTERS(this.transmitters.filter((t) => !t.destroyed).map((t) => t.where));
-    if (state === 'C2_NIGHTSHIFT') return OBJECTIVES.C2_NIGHTSHIFT(this.progress.cured.length);
-    if (state === 'C2_CLEANUP') return OBJECTIVES.C2_CLEANUP(this.ch2.goob.remaining);
-    if (state === 'C2_EVIDENCE') return OBJECTIVES.C2_EVIDENCE(this.evidence.filter((e) => e.found).length);
+    const ch1 = this.ch1;
+    // Once only a few are left, where the nearest one is (see Chapter1.nearestOf).
+    const nearest = (items, posOf, few) => {
+      if (!items.length || items.length > few) return null;
+      return ch1.world.locationAt(posOf(ch1.nearestOf(items, posOf)));
+    };
+    if (state === 'C2_NIGHTSHIFT') {
+      const left = this.nightShift.filter((n) => n.npc?.infected);
+      const npc = left.length && left.length <= 3 ? ch1.nearestOf(left, (n) => n.npc.pos) : null;
+      return OBJECTIVES.C2_NIGHTSHIFT(this.progress.cured.length, npc && `${npc.name}, ${ch1.world.locationAt(npc.npc.pos)}`);
+    }
+    if (state === 'C2_CLEANUP') {
+      // (Only the goob that counts: a few stray drops are allowed.)
+      const blobs = [...this.ch2.goob.blobs.values()];
+      const next = this.ch2.goob.remaining - CLEAN_ENOUGH < 12 ? nearest(blobs, (b) => b.node.pos, 8) : null;
+      return OBJECTIVES.C2_CLEANUP(this.ch2.goob.remaining, next);
+    }
+    if (state === 'C2_EVIDENCE') {
+      const left = this.evidence.filter((e) => !e.found);
+      return OBJECTIVES.C2_EVIDENCE(EVIDENCE.length - left.length, nearest(left, (e) => e, 3));
+    }
     if (state === 'C2_BLOB') return OBJECTIVES.C2_BLOB(this.blob.active ? this.blob.volume : 0);
     if (state === 'C2_HOSTAGES') return OBJECTIVES.C2_HOSTAGES(this.hostages.left.map((h) => `${h.name} (${h.where})`));
     if (state === 'C2_BOSS') return OBJECTIVES.C2_BOSS(this.boss.armor ?? 5);
@@ -501,7 +528,7 @@ export class Part2 {
     if (this.launch.cured(npc)) return true;
     const n = this.nightShift.find((q) => q.npc === npc);
     if (!n) return false;
-    npc.cure(CURED_LINES[npc.name] ?? CURED_LINES.default);
+    npc.cure(NIGHT_SHIFT_LINES[npc.name] ?? CURED_LINES[npc.name] ?? CURED_LINES.default);
     sfx.cure(npc.pos);
     this.ch1.fx.flash('#8fd8ff', 0.3);
     if (!this.progress.cured.includes(n.name)) this.progress.cured.push(n.name);

@@ -7,12 +7,26 @@ import { sfx } from '../core/sound.js';
 // around, shoves infected coworkers off you during the outbreak, and has
 // something to say about how it's going. Talk to her for a hint.
 //
+// In chapter 2 she's at her desk that night too (she got a letter of her
+// own), and comes down to B3 with you for the rescue. The guards never notice
+// her (being forgettable is how she dodged the rotation), and she can make a
+// noise to turn the nearest guard away from you (distract: X).
+//
 // She's still one of the cast (so doors, crowds and talking all work as
 // usual); Chapter1 leaves her out of the outbreak and the cure count.
 
 const NAME = 'Marcy';
-// Not following: before the briefing's over, the ending, and chapter 2.
+// Chapter 1: following you, except before the briefing's over and the ending.
 const NOT_FOLLOWING = new Set(['MORNING', 'INTRO', 'BRIEFING', 'EPILOGUE']);
+// Chapter 2: the rescue (part 1). Before it she's at her desk; at its ending
+// she's with the people you rescued; after that she's gone home.
+const CH2_FOLLOWING = new Set(['C2_INFILTRATE', 'C2_RIDE', 'C2_KEYCARD', 'C2_CONTROL', 'C2_CURE', 'C2_FUSES', 'C2_WING', 'C2_ISOLATION', 'C2_LEAVE']);
+const CH2_PRESENT = new Set(['C2_LETTER', 'C2_END']);
+const DISTRACT = {
+  range: 16,       // meters from you: guards she can reach with a noise
+  every: 12,       // seconds between distractions
+  away: 4,         // meters past the guard (away from you) where the noise is
+};
 
 const WALK = 3.0;              // m/s (you walk at 3.4)
 const JOG = 4.6;               // ... catching up when she's fallen behind
@@ -38,6 +52,20 @@ const INTRO = [
   { speaker: 'Champ', text: 'Dale didn’t say anything about a plus-one.' },
   { speaker: NAME, text: 'Dale doesn’t say anything about most things. Lead the way. I’ll grab a suit too.' },
 ];
+// Chapter 2: she's at her desk too, with a letter of her own.
+const INTRO_2 = [
+  { speaker: NAME, text: 'Champ? Oh thank goodness. I thought you were a guard. Or a goob. Or a goob guard.' },
+  { speaker: NAME, text: 'I got a letter too. Mine just said: \u201cBring Champ.\u201d So. Here I am, bringing you.' },
+  { speaker: 'Champ', text: 'They’ve got guards down there, Marcy.' },
+  { speaker: NAME, text: 'Guards never notice me. Nobody notices me. It’s how I never made Employee of the Month. I can make a noise to turn one around, though. Just say when.' },
+];
+const DISTRACT_LINES = [
+  (n) => `*clatter* Over here, ${n}! ...No, not you. Turn around.`,
+  (n) => `I rolled a coin past ${n}. Go, go!`,
+  (n) => `*cough* ${n}’s looking the other way. Move!`,
+  (n) => `Psst. ${n}. Was that a rat? It was a rat.`,
+];
+const NO_GUARD = 'No guard close enough for me to distract.';
 
 // What she says when you talk to her: a hint for what you're doing.
 const HINTS = {
@@ -68,9 +96,32 @@ const HINTS = {
   ],
   CONFRONT: ['Victoria’s in the 3F boardroom. I’ll be right behind you. Slightly behind. Behind-ish.'],
   ESCAPE: ['Talk later! RUN! Out of the building!'],
+  C2_INFILTRATE: ['Stairs down to B1, then the north wall past the server room. Code 4-2-7-9. I memorized it. I memorize everything. It’s a problem.'],
+  C2_RIDE: ['Going down. There is no B2. I checked the buttons. Twice.'],
+  C2_KEYCARD: [
+    'Security office, west end of the corridor. Press X and I’ll turn the nearest guard around.',
+    'Crouch and they only see half as far. I don’t need to. Nobody sees me at all.',
+    'Somebody’s supposed to have left boots in the staff lockers. Quiet ones. Just saying.',
+  ],
+  C2_CONTROL: [
+    'There’s a guard in the control room covered in goob. Blasting won’t work on him. Get behind him and spray, or I distract him and you sneak.',
+    'The guard break room’s next to the control room. I bet they keep the good antidote in there.',
+  ],
+  C2_CURE: ['Two of them came out green. Spray them. Gently. They’ve had a week.'],
+  C2_FUSES: ['Three fuses, three rooms. I’ll carry the moral support.'],
+  C2_WING: ['Cameras. They can’t see me, but they can see you. Crouch behind the crates.'],
+  C2_ISOLATION: ['Raj and Bev need the spray. I’ll keep them company. From over here.'],
+  C2_LEAVE: ['Everyone to the lobby, then up. I’m counting heads. I’m very good at counting heads.'],
 };
 
 // Something to say once, when the story gets there.
+// (Chapter 2 too.)
+const ON_STATE_2 = {
+  C2_KEYCARD: 'B3. It smells like floor polish and regret. Keycard first. Press X if a guard’s in the way.',
+  C2_CONTROL: 'Keycard! Control room’s at the far end. Careful: the one in there is soaked.',
+  C2_CURE: 'The cells are open! Two of them don’t look right. Antidote!',
+  C2_LEAVE: 'That’s everyone. Lobby, then up. I’m not staying down here a second longer.',
+};
 const ON_STATE = {
   TO_FREEZER: 'How do I look? Don’t answer that.',
   GET_VACUUM: 'Champ. That was the goob. That was ALL the goob. And it’s in the vents. Get the vacuum!',
@@ -107,6 +158,9 @@ export class Sidekick {
     Object.assign(this, { ch1, cast, player, hud, dialogue, collision });
     this.npc = cast.all.find((n) => n.name === NAME);
     this.joined = false;
+    this.place = null; // 'follow' | 'present' | 'home' | 'away' (see placeFor)
+    this.token = null;
+    this.distractIn = 0;
     this.lastState = null;
     this.replanIn = 0;
     this.lostFor = 0;
@@ -135,6 +189,19 @@ export class Sidekick {
     this.player.lookTarget = null;
   }
 
+  // Chapter 2: you read the letter, and she pipes up from her desk.
+  async introduce2() {
+    const npc = this.npc;
+    const ch1 = this.ch1;
+    const token = ch1.token;
+    npc.talking = true;
+    this.player.lookTarget = npc.headPoint;
+    await this.dialogue.play(INTRO_2);
+    if (token !== ch1.token) return;
+    npc.talking = false;
+    this.player.lookTarget = null;
+  }
+
   join() {
     const npc = this.npc;
     this.joined = true;
@@ -156,6 +223,7 @@ export class Sidekick {
 
   // Back to her desk (a new game, the ending, chapter 2).
   release() {
+    this.place = null;
     if (!this.joined) return;
     this.joined = false;
     this.npc.reset();
@@ -163,27 +231,111 @@ export class Sidekick {
     this.hud.bark(null);
   }
 
-  get following() {
-    const ch1 = this.ch1;
-    return ch1.chapter === 1 && !NOT_FOLLOWING.has(ch1.state);
+  // Where she should be now: following you, present (at her desk, or with
+  // the people you rescued), home (chapter 1: at her desk, not following) or
+  // away (chapter 2, once the rescue's over: hidden).
+  placeFor() {
+    const { chapter, state } = this.ch1;
+    if (chapter === 1) return NOT_FOLLOWING.has(state) ? 'home' : 'follow';
+    if (CH2_FOLLOWING.has(state)) return 'follow';
+    if (CH2_PRESENT.has(state)) return 'present';
+    return 'away';
   }
 
-  update(dt) {
-    if (!this.following) {
-      this.release();
+  get following() {
+    return this.placeFor() === 'follow';
+  }
+
+  // Seen, and solid (chapter 2 hides the office's people).
+  show(on) {
+    const npc = this.npc;
+    npc.person.root.visible = on;
+    npc.collider.enabled = on;
+    npc.frozen = !on;
+  }
+
+  update(dt, input, active) {
+    const place = this.placeFor();
+    if (place !== this.place) {
+      const from = this.place;
+      this.place = place;
+      if (place === 'follow') {
+        this.join();
+        this.show(true);
+        // (Joining from afar, a skip or a checkpoint: straight to your side.)
+        const d = this.npc.pos.distanceTo(this.player.pos);
+        if (d > 12 || Math.abs(this.npc.pos.y - this.player.pos.y) > 2) this.warp(this.slot());
+      } else if (place === 'present') {
+        // (Leaving the rescue for its ending: she stays where she is, with
+        // everyone. Otherwise: at her desk.)
+        if (from !== 'follow') { this.release(); this.place = place; }
+        this.joined = false;
+        this.npc.path = null;
+        this.show(true);
+      } else {
+        this.release();
+        this.place = place;
+        if (place === 'away') this.show(false);
+      }
+    }
+    if (place === 'present') {
+      this.show(true); // (chapter 2 hides everyone else)
       return;
     }
-    if (!this.joined) this.join();
+    if (place !== 'follow') return;
     const npc = this.npc;
+    if (this.ch1.chapter === 2) this.show(true);
+    // A checkpoint loaded, or a retry: catch up with you.
+    if (this.token !== this.ch1.token) {
+      this.token = this.ch1.token;
+      if (this.lastState !== null) this.warp(this.slot());
+    }
     npc.person.setSuited(this.player.suited);
     if (this.dialogue.active) this.hud.bark(null);
     this.barkIn -= dt;
     this.onStateChange();
     this.watchSuit();
     this.watchTough();
+    this.distractIn -= dt;
     if (this.ch1.busy) return;
+    if (active && input?.wasPressed('KeyX') && this.ch1.chapter === 2) this.distract();
     this.follow(dt);
     this.guard(dt);
+  }
+
+  // Chapter 2: make a noise to turn the nearest guard (within reach of you)
+  // away from you for a few seconds.
+  distract() {
+    if (this.distractIn > 0) {
+      this.hud.toast(`Marcy needs a moment (${Math.ceil(this.distractIn)} s).`, 1.5);
+      return;
+    }
+    const p = this.player.pos;
+    let best = null;
+    let bestD = DISTRACT.range;
+    for (const g of this.ch1.ch2.guards) {
+      if (!g.active || g.out > 0 || g.curedNow || Math.abs(g.pos.y - p.y) > 2) continue;
+      const d = Math.hypot(g.pos.x - p.x, g.pos.z - p.z);
+      if (d < bestD) {
+        bestD = d;
+        best = g;
+      }
+    }
+    if (!best) {
+      this.say(NO_GUARD, true);
+      return;
+    }
+    // The noise is past the guard, on the far side from you.
+    const ax = best.pos.x - p.x;
+    const az = best.pos.z - p.z;
+    const len = Math.hypot(ax, az) || 1;
+    const point = { x: best.pos.x + (ax / len) * DISTRACT.away, z: best.pos.z + (az / len) * DISTRACT.away };
+    if (!best.distract(point)) return;
+    this.distractIn = DISTRACT.every;
+    sfx.keys();
+    const name = best.name.replace(/^Guard /, '');
+    this.say(DISTRACT_LINES[Math.floor(Math.random() * DISTRACT_LINES.length)](name), true);
+    if (REPORT) console.log(`[report] Marcy distracted ${best.name}`);
   }
 
   // A new objective: something to say, and new hints.
@@ -194,7 +346,8 @@ export class Sidekick {
     this.lastState = state;
     this.npc.lines = [...(HINTS[state] ?? ['Right behind you.'])];
     this.npc.lineIndex = 0;
-    if (!first && ON_STATE[state]) this.say(ON_STATE[state], true);
+    const line = ON_STATE[state] ?? ON_STATE_2[state];
+    if (!first && line) this.say(line, true);
   }
 
   watchSuit() {
