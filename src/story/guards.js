@@ -10,8 +10,7 @@ import { cureBurst } from '../render/bursts.js';
 // A goob-soaked guard (soaked: true; chapter 2's B3 control room) can't be
 // knocked out: a blast only staggers him for a moment. Get past him, or
 // sneak up and give him a long spray of the antidote (he counts as infected
-// for it; see cure()). Marcy can draw any guard's attention away from you
-// for a few seconds (distract()).
+// for it; see cure()).
 
 export const GUARD = {
   sight: 10,        // meters they can see you standing
@@ -23,7 +22,6 @@ export const GUARD = {
   fade: 0.35,       // suspicion lost per second out of sight
   knockout: 9,      // seconds out cold after a vacuum blast
   quiet: 0.7,       // how fast suspicion builds with the quiet boots (and moving doesn't speed it up)
-  distracted: 6,    // seconds a guard spends looking where Marcy made a noise
 };
 
 // The goob-soaked guard.
@@ -85,7 +83,6 @@ export class Guard {
     this.out = 0;
     this.brain.state = 'patrol';
     this.person.action = null;
-    this.distraction = null;
     this.stagger = 0;
     this.curedNow = false;
     this.person.setInfected(this.soaked);
@@ -104,20 +101,12 @@ export class Guard {
     if (!this.curedNow && this.active) cureBurst(this.pos);
     this.curedNow = true;
     this.suspicion = 0;
-    this.distraction = null;
     this.brain.state = 'cured';
     this.person.setInfected(false);
     this.person.action = null;
     this.beam.visible = false;
   }
 
-  // Marcy made a noise over there: look at it for a while (and stop walking).
-  distract(point) {
-    if (!this.active || this.out > 0 || this.curedNow) return false;
-    this.distraction = { x: point.x, z: point.z, time: GUARD.distracted };
-    this.suspicion = Math.min(this.suspicion, GUARD.notice * 0.5);
-    return true;
-  }
 
   setVisible(on) {
     this.person.root.visible = on;
@@ -205,12 +194,7 @@ export class Guard {
     else this.suspicion = Math.max(0, this.suspicion - GUARD.fade * dt);
 
     let moving = false;
-    if (this.distraction && !(this.suspicion >= GUARD.notice && rate > 0)) {
-      // Looking where Marcy made a noise.
-      this.distraction.time -= dt;
-      this.turnTowards(this.headingTo(this.distraction), dt);
-      if (this.distraction.time <= 0) this.distraction = null;
-    } else if (this.stagger > 0) {
+    if (this.stagger > 0) {
       // (Staggering: not walking.)
     } else if (this.suspicion >= GUARD.notice && rate > 0) {
       // Stop and stare at whatever that was.

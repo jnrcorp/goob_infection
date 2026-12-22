@@ -52,8 +52,10 @@ const PRISONERS = [
 const LOBBY_SPOTS = [
   { x: 7.4, z: 22.4 }, { x: 12.9, z: 22.4 }, { x: 7.4, z: 21.2 },
   { x: 12.9, z: 21.2 }, { x: 7.4, z: 20 }, { x: 12.9, z: 20 },
-  // (The isolation wing's four, who come later: the near corners and beside the doors.)
-  { x: 11.6, z: 23 }, { x: 11.6, z: 21.6 }, { x: 7.4, z: 18.9 }, { x: 12.9, z: 18.9 },
+  // (The isolation wing's four, who come later: the far west corner, the
+  // middle and the near corners. Not by the staff corridor door at x 12.5,
+  // which they come in through.)
+  { x: 6.6, z: 23.4 }, { x: 11.6, z: 21.6 }, { x: 7.4, z: 18.9 }, { x: 12.9, z: 18.9 },
 ];
 const LOBBY_ENTRANCE = { x: 10, z: 18.8 }; // just inside the gap from the corridor
 const CELL_X = [1, 3.15, 5.45, 7.75, 10.05, 12.6];
@@ -66,8 +68,8 @@ const GUARDS = [
   { name: 'Guard Okoro', look: { skin: 0x8d5524, hair: 0x111111 }, route: [{ x: 16, z: 16.2, wait: 2 }, { x: 34.5, z: 16.2, wait: 3 }, { x: 34.5, z: 16, wait: 1 }, { x: 16, z: 16 }] },
 ];
 // The mini-boss: a guard soaked in goob, keeping watch over the control room
-// (where the cell release is). A blast barely staggers him: slip past, have
-// Marcy distract him, or sneak up and spray him clean (a long spray).
+// (where the cell release is). A blast barely staggers him: slip past, or
+// sneak up and spray him clean (a long spray).
 GUARDS.push({
   name: 'Guard Voss', soaked: true, look: { skin: 0xf1c27d, hair: 0x2b1d0e, hairStyle: 'short' },
   route: [{ x: 32.2, z: 21.2, wait: 2.5 }, { x: 34.6, z: 21.2 }, { x: 34.6, z: 24.8, wait: 3 }, { x: 32.2, z: 24.8 }],
@@ -93,7 +95,7 @@ const OBJECTIVES = {
   C2_LETTER: 'Someone has left an envelope on your desk. Read it.',
   C2_INFILTRATE: `Take the stairs down to the B1 basement. Find the hidden elevator in its north wall, past the server room (code ${CODE}).`,
   C2_RIDE: 'Take the hidden elevator down.',
-  C2_KEYCARD: 'Find a security keycard (try the security office, at the west end of the B3 corridor). Stay out of the flashlights: C to crouch, right mouse to knock a guard out, press X for Marcy to distract one.',
+  C2_KEYCARD: 'Find a security keycard (try the security office, at the west end of the B3 corridor). Stay out of the flashlights: C to crouch, right mouse to knock a guard out.',
   C2_CONTROL: 'Get into the control room (east end of the B3 corridor) and open the holding cells. A goob-soaked guard keeps watch in there.',
   C2_CURE: (left) => `Cure the infected prisoners with the antidote (F): ${left.join(' and ')}.`,
   C2_LEAVE: (inLobby, total) => `Get everyone to the B3 elevator lobby (${inLobby}/${total}), then take the elevator up to B1.`,
@@ -423,8 +425,14 @@ export class Chapter2 {
     npc.pos.set(x, B3_Y, 8.6);
     npc.home.copy(npc.pos);
     npc.yaw = 0; // facing the cell door
-    if (p.infected) npc.infect();
-    else {
+    npc.wanderBox = null;
+    if (p.infected) {
+      // The infected ones shamble about at the back of the cell, off to one
+      // side, so they're never standing in the doorway (the door's at z 10).
+      npc.pos.set(x + (p.cell === 6 ? 0.55 : -0.45), B3_Y, 6.9);
+      npc.infect();
+      npc.wanderBox = { x0: x - 0.65, x1: x + 0.65, z0: 6.6, z1: 7.6 };
+    } else {
       npc.talkable = true;
       npc.lines = ['Please. Get us out of here. The release is in the control room.'];
       npc.lineIndex = 0;
@@ -444,15 +452,12 @@ export class Chapter2 {
     if (token !== ch1.token) return;
     this.letterRead = true;
     this.letterProp.visible = false;
-    // Marcy's at her desk behind yours, with a letter of her own.
-    await ch1.sidekick.introduce2();
-    if (token !== ch1.token) return;
     await this.fx.fade(1, 0.5);
     if (token !== ch1.token) return;
     this.arrived();
     await this.fx.fade(0, 0.6);
     ch1.busy = false;
-    this.hud.toast('Your old hazard gear was still in the bottom drawer. Suit, vacuum, antidote. Marcy grabs a suit too.', 3.5);
+    this.hud.toast('Your old hazard gear was still in the bottom drawer. Suit, vacuum, antidote.', 3.5);
   }
 
   // Letter read: suit up and find the elevator.
@@ -565,7 +570,6 @@ export class Chapter2 {
     sfx.cure(this.voss.pos);
     this.fx.flash('#8fd8ff', 0.3);
     this.hud.toast(VOSS_CURED, 4);
-    this.ch1.sidekick.say('Nice! One less flashlight. I\u2019ll put him down as \u201cconfused but fine\u201d.', true);
   }
 
   // Picked up one of the hidden extras or badges.
@@ -574,14 +578,12 @@ export class Chapter2 {
     item.taken = true;
     item.sync();
     this.applyExtra(item.kind);
-    this.ch1.sidekick.react('upgrade');
     if (this.badgesFound === BADGES.length) unlock('badges');
     if (this.extras.filter((e) => e.kind !== 'badge').every((e) => e.taken)) unlock('extras');
     if (item.kind === 'badge') {
       const found = this.badgesFound;
       const all = found === BADGES.length;
       this.hud.toast(`Badge found (${found}/${BADGES.length}): ${item.name}.${all ? ' That\u2019s all five. Their families will get them back.' : ''}`, 3.5);
-      if (all) this.ch1.sidekick.say('All five badges. Pruitt, Okafor, Hammond, Delgado, Ashby. Somebody\u2019s going to remember their names now.', true);
     } else if (item.kind === 'boots') {
       this.hud.toast('Quiet boots on: guards take longer to notice you, even when you\u2019re moving.', 3.5);
     } else {
@@ -859,8 +861,7 @@ export class Chapter2 {
     this.ch1.antidote.reset();
     this.goob.spreading = false;
     this.wing.cameras.forEach((cam) => this.wing.setCamera(cam, false));
-    // (Marcy's with them.)
-    await this.ch1.ending.runChapter2([...this.everyone.map((p) => p.npc), this.ch1.sidekick.npc], { allBadges: this.badgesFound === BADGES.length });
+    await this.ch1.ending.runChapter2(this.everyone.map((p) => p.npc), { allBadges: this.badgesFound === BADGES.length });
     // Not over yet (see afterCredits.js).
     this.after.start();
   }

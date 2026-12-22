@@ -42,7 +42,7 @@ const TRANSMITTERS = [
 // Victoria's loyal night security: one patrol on each floor.
 const HQ_GUARDS = [
   { name: 'Guard Vance', y: -4, look: { skin: 0xe0ac69, hair: 0x2b1d0e }, route: [{ x: 1.2, z: 11.5, wait: 2 }, { x: 22.8, z: 11.5, wait: 2 }] },
-  { name: 'Guard Pike', y: 0, look: { skin: 0xf1c27d, hair: 0x5a3a1a, hairStyle: 'short' }, route: [{ x: 1.2, z: 11.6, wait: 2.5 }, { x: 22.8, z: 11.6, wait: 2.5 }] },
+  { name: 'Guard Pike', y: 0, look: { skin: 0xf1c27d, hair: 0x5a3a1a, hairStyle: 'short' }, route: [{ x: 2.8, z: 11.6, wait: 2.5 }, { x: 22.8, z: 11.6, wait: 2.5 }] }, // (not waiting in the storage doorway, x 0)
   {
     name: 'Guard Moss', y: 4, look: { skin: 0x8d5524, hair: 0x111111 },
     route: [{ x: 11.5, z: 1.5, wait: 2 }, { x: 11.5, z: 12.2 }, { x: 16.6, z: 12.2, wait: 2 }, { x: 16.6, z: 6.25 }, { x: 6.3, z: 6.25, wait: 2 }, { x: 11.5, z: 6.25 }],
@@ -628,7 +628,6 @@ export class Part2 {
     ch1.fx.flash('#6cff4a', 0.25);
     ch1.fx.hurt(0.8);
     sfx.hurt();
-    ch1.sidekick.react('hit');
     if (player.suit <= 0) ch1.breach();
   }
 

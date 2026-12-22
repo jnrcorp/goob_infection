@@ -615,11 +615,6 @@ export const sfx = {
     const end = t + dur + 0.4;
     for (const n of [osc, vib, lfo, gurgle]) n.stop(end);
   },
-  // Marcy shoving an infected coworker away (a thump and a scuffle).
-  shove: (pos) => {
-    tone({ type: 'sine', freq: 130, to: 60, dur: 0.16, gain: 0.22, pos, range: 16 });
-    burst({ type: 'lowpass', freq: 900, to: 250, dur: 0.22, gain: 0.28, pos, range: 16 });
-  },
   lunge: (pos) => burst({ freq: 400, to: 150, q: 3, dur: 0.3, gain: 0.25, pos }),
   bin: (pos) => {
     tone({ type: 'triangle', freq: 180, to: 120, dur: 0.25, gain: 0.2, pos });

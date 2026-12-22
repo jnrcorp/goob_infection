@@ -166,6 +166,7 @@ export class InfectedBrain {
 
   startChase() {
     this.state = 'chase';
+    this.npc.wanderBox = null; // (out of wherever they were kept)
     this.lastSeen = this.env.player.pos.clone();
     this.unseenFor = 0;
     this.repath = 0;

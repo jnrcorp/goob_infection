@@ -15,7 +15,7 @@ const VICTORIA_ROUTE = [{ x: 19, z: -0.8 }, { x: 20.2, z: -4.5 }, { x: 21.2, z: 
 const GATHER = [
   { name: 'Dale', x: 12.6, z: -4.4 }, { name: 'Priya', x: 11.6, z: -5.6 }, { name: 'Hank', x: 12.3, z: -6.8 },
   { name: 'Nell', x: 13.6, z: -7.5 }, { name: 'Kevin', x: 15, z: -7.6 }, { name: 'Pat', x: 16.3, z: -7.1 },
-  { name: 'Marcy', x: 10.6, z: -6.9 }, { x: 11.4, z: -8.2 }, { x: 14.3, z: -8.9 }, { x: 17.2, z: -8.3 },
+  { x: 10.6, z: -6.9 }, { x: 11.4, z: -8.2 }, { x: 14.3, z: -8.9 }, { x: 17.2, z: -8.3 },
   { x: 12.8, z: -9.4 }, { x: 18.0, z: -6.4 },
 ];
 
@@ -30,7 +30,6 @@ const COWORKERS = [
   { speaker: 'Hank', text: 'I had goob on my sandwich this morning. I’m never eating again.' },
   { speaker: 'Nell', text: 'Denise, Phil, Rosa, Ken… At least their families will finally know.' },
   { speaker: 'Kevin', text: 'So… are we still getting paid this week?' },
-  { speaker: 'Marcy', text: 'Told you. Emotional support coworker. Best one in the building. Same desk on Monday?' },
   { speaker: 'Dale', text: 'Go home, Champ. Take tomorrow off. Take the whole week. That’s an order. Probably my last one.' },
 ];
 const NEWS = [
@@ -45,7 +44,6 @@ const RESCUED = [
   { speaker: 'Otis', text: 'Twenty years I guarded that place. First time I ever walked out the front.' },
   { speaker: 'Martin', text: 'I’m going to find every plaque Victoria ever handed out, and I’m going to melt them down.' },
   { speaker: 'Kevin', text: 'I’m still a little green. Is that normal? Dr. Pell, is that normal?' },
-  { speaker: 'Marcy', text: 'Nobody noticed me the whole night. Best night of my life. Same time next week? Kidding. Mostly.' },
   { speaker: 'Dr. Pell', text: 'Perfectly normal, Kevin. Probably. Let’s get you all home.' },
 ];
 // If you found all five missing employees' badges on B3.
@@ -80,7 +78,7 @@ const CREDITS = `
   <p>Dale <span>as The Manager</span></p>
   <p>Victoria <span>as The CEO</span></p>
   <p>Hank <span>as Patient Zero</span></p>
-  <p>Priya · Tom · Marcy · Kevin · Luis · Janet · Walt · Brad · Olu · Deb · Stan · Rhonda · Mo · Earl · Gus · Nell · Pat · Carla · Martin · Rex · Lorraine · Chip · Dr. Pell · Ivo · Terry · Sal · Dwayne <span>as The Coworkers</span></p>
+  <p>Priya · Tom · Kevin · Luis · Janet · Walt · Brad · Olu · Deb · Stan · Rhonda · Mo · Earl · Gus · Nell · Pat · Carla · Martin · Rex · Lorraine · Chip · Dr. Pell · Ivo · Terry · Sal · Dwayne <span>as The Coworkers</span></p>
   <p>The Goob <span>as The Goob</span></p>
   <h3>In memory of</h3>
   <p>Gary Pruitt · Denise Okafor · Phil Hammond · Rosa Delgado · Ken Ashby</p>

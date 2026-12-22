@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Goob Infection: trailers</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #6dff4a; font-family: Inter, system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+  canvas { width: min(100vw, 177.78vh - 90px); aspect-ratio: 16 / 9; background: #000; }
+  nav { display: flex; gap: 10px; }
+  button { font: 600 16px Inter, sans-serif; color: #0b2a06; background: #4fd934; border: 0; padding: 8px 16px; cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  body.recording nav { display: none; }
+</style>
+</head>
+<body>
+<canvas id="screen" width="1280" height="720"></canvas>
+<nav>
+  <button id="play1" type="button">Play: Chapter 1 trailer</button>
+  <button id="play2" type="button">Play: Chapter 2 trailer</button>
+  <button id="save" type="button" disabled>Save as video</button>
+</nav>
+<script>
+// Gameplay trailers for both chapters: clips filmed from the game frame by
+// frame (clips/<name>/f0000.jpg..., 30 fps; see the README), cut on the
+// beat, with captions and music made on the spot with WebAudio. "Save as
+// video" records the last one played (picture and sound) to a .webm file.
+// ?chapter=1&record plays one straight away and leaves the recording in
+// window.trailerVideo (for headless Chrome).
+
+const W = 1280, H = 720;
+const FPS = 30;
+const BPM = 112;
+const BEAT = 60 / BPM;
+
+// How many frames each clip has.
+const CLIPS = {
+  morning: 120, dock: 120, vacuum: 120, blast: 105, cure: 135, escape: 120,
+  sneak: 135, knockout: 105, defend: 105, drive: 160, cargo: 105, boss: 135, final: 120,
+};
+
+// Each shot: { clip, from (frame), beats, caption }, or { card } (a caption
+// on black), or { title: true } (the end card).
+const TRAILERS = {
+  1: {
+    title: 'Chapter 1: The Infection',
+    tagline: 'One Monday. One spill. One very big vacuum.',
+    shots: [
+      { card: 'Goob Co. Corporate Headquarters', beats: 4 },
+      { clip: 'morning', beats: 7, caption: 'It was a normal Monday.' },
+      { clip: 'dock', beats: 6, caption: 'Then the delivery came.' },
+      { clip: 'blast', from: 0, beats: 4, caption: 'Something got out.' },
+      { clip: 'vacuum', from: 0, beats: 7, caption: 'Clean it up.' },
+      { clip: 'blast', from: 22, beats: 5, caption: 'Fight them off.' },
+      { clip: 'cure', from: 0, beats: 8, caption: 'Cure your coworkers.' },
+      { clip: 'escape', from: 0, beats: 6, caption: 'And get out.' },
+      { title: true, beats: 10 },
+    ],
+  },
+  2: {
+    title: 'Chapter 2: The True Facility',
+    tagline: 'Under the office, there was always something else.',
+    shots: [
+      { card: 'Under Goob Co., there’s another floor.', beats: 4 },
+      { clip: 'sneak', from: 0, beats: 7, caption: 'Stay out of the light.' },
+      { clip: 'knockout', from: 0, beats: 6, caption: 'Or don’t stay out of it.' },
+      { clip: 'defend', from: 0, beats: 6, caption: 'Hold the lobby.' },
+      { clip: 'drive', from: 10, beats: 8, caption: 'Follow her.' },
+      { clip: 'cargo', from: 0, beats: 5, caption: 'Her cargo is going to Mars.' },
+      { clip: 'boss', from: 0, beats: 8, caption: 'Stop Victoria.' },
+      { clip: 'final', from: 0, beats: 7, caption: 'Don’t let it launch.' },
+      { title: true, beats: 10 },
+    ],
+  },
+};
+
+const canvas = document.getElementById('screen');
+const g = canvas.getContext('2d');
+
+// ---------- Frames ----------
+// Every frame a trailer needs is fetched first (as compressed JPEGs), then
+// decoded a second or so ahead while it plays.
+const frameBytes = new Map(); // 'clip/index' -> Blob
+const decoded = new Map(); // 'clip/index' -> ImageBitmap (or a promise of one)
+const frameKey = (clip, i) => `${clip}/${Math.min(i, CLIPS[clip] - 1)}`;
+const frameUrl = (key) => {
+  const [clip, i] = key.split('/');
+  return `clips/${clip}/f${String(i).padStart(4, '0')}.jpg`;
+};
+
+async function fetchFrames(shots) {
+  const keys = new Set();
+  for (const s of shots) {
+    if (!s.clip) continue;
+    const count = Math.ceil((s.end - s.start) * FPS) + 1;
+    for (let i = 0; i < count; i++) keys.add(frameKey(s.clip, s.from + i));
+  }
+  const list = [...keys].filter((k) => !frameBytes.has(k));
+  let next = 0;
+  const worker = async () => {
+    while (next < list.length) {
+      const key = list[next++];
+      const res = await fetch(frameUrl(key));
+      if (res.ok) frameBytes.set(key, await res.blob());
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, worker));
+}
+
+function frameAt(shot, t) {
+  const index = shot.from + Math.floor((t - shot.start) * FPS);
+  // Decode the next second's worth; let go of what's behind.
+  const keep = new Set();
+  for (let k = 0; k < FPS; k++) keep.add(frameKey(shot.clip, index + k));
+  const nextShot = shot.next;
+  if (nextShot?.clip) for (let k = 0; k < 12; k++) keep.add(frameKey(nextShot.clip, nextShot.from + k));
+  for (const key of keep) {
+    if (decoded.has(key) || !frameBytes.has(key)) continue;
+    const p = createImageBitmap(frameBytes.get(key)).then((bmp) => { if (decoded.get(key) === p) decoded.set(key, bmp); return bmp; });
+    decoded.set(key, p);
+  }
+  for (const [key, v] of decoded) {
+    if (keep.has(key) || key === shot.shown) continue;
+    if (v.close) v.close();
+    decoded.delete(key);
+  }
+  // The frame, or (if it isn't decoded yet) the last one shown.
+  const want = frameKey(shot.clip, index);
+  const bmp = decoded.get(want);
+  if (bmp && !bmp.then) shot.shown = want;
+  const shown = decoded.get(shot.shown);
+  return shown && !shown.then ? shown : null;
+}
+
+// The timeline: each shot's start and end, in seconds.
+function timeline(trailer) {
+  let t = 0;
+  const shots = trailer.shots.map((s) => {
+    const shot = { ...s, from: s.from ?? 0, start: t, end: t + s.beats * BEAT };
+    t = shot.end;
+    return shot;
+  });
+  shots.forEach((s, i) => { s.next = shots[i + 1]; });
+  return shots;
+}
+
+// ---------- Drawing ----------
+
+// A frame of footage, pushed in very slightly over the shot.
+function drawFrame(bmp, p) {
+  if (!bmp) return;
+  const zoom = 1.0 + 0.04 * p;
+  const w = W * zoom, h = H * zoom;
+  g.drawImage(bmp, (W - w) / 2, (H - h) / 2, w, h);
+}
+
+function caption(text, alpha, big = false) {
+  if (!text) return;
+  g.save();
+  g.globalAlpha = alpha;
+  g.font = `800 ${big ? 54 : 44}px Inter, sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const y = big ? H / 2 : H - 120;
+  g.lineWidth = 10;
+  g.strokeStyle = 'rgba(0, 0, 0, 0.85)';
+  g.strokeText(text, W / 2, y);
+  g.fillStyle = '#7dff4f';
+  g.fillText(text, W / 2, y);
+  g.restore();
+}
+
+// The end card: the title, dripping, then the chapter and the tagline.
+function titleCard(trailer, t) {
+  g.fillStyle = '#4fd934';
+  g.fillRect(0, 0, W, H);
+  const a = Math.min(1, t / 0.6);
+  g.save();
+  g.globalAlpha = a;
+  g.textAlign = 'center';
+  g.textBaseline = 'alphabetic';
+  g.fillStyle = '#2a8a1a';
+  g.font = '800 120px Inter, sans-serif';
+  g.fillText('THE GOOB', W / 2 + 7, 250 + 7);
+  g.fillText('INFECTION', W / 2 + 7, 370 + 7);
+  g.fillStyle = '#0b2a06';
+  g.fillText('THE GOOB', W / 2, 250);
+  g.fillText('INFECTION', W / 2, 370);
+  // Drips off "GOOB", growing.
+  for (const [x, len, speed] of [[-60, 40, 1], [10, 26, 0.7], [70, 52, 1.2], [128, 32, 0.9]]) {
+    const l = Math.min(len, t * 30 * speed);
+    g.fillRect(W / 2 + x - 5, 255, 10, l);
+    g.beginPath();
+    g.arc(W / 2 + x, 255 + l, 9, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.font = '600 40px Inter, sans-serif';
+  g.globalAlpha = Math.max(0, Math.min(1, (t - 1.2) / 0.6));
+  g.fillText(trailer.title, W / 2, 470);
+  g.font = '400 28px Inter, sans-serif';
+  g.globalAlpha = Math.max(0, Math.min(1, (t - 2.2) / 0.6));
+  g.fillText(trailer.tagline, W / 2, 530);
+  g.globalAlpha = Math.max(0, Math.min(1, (t - 3.4) / 0.6));
+  g.font = '600 24px Inter, sans-serif';
+  g.fillText('Play it free in your browser', W / 2, 610);
+  g.restore();
+}
+
+function frame(trailer, shots, t) {
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, W, H);
+  const i = shots.findIndex((s) => t < s.end);
+  if (i < 0) return false;
+  const shot = shots[i];
+  const local = t - shot.start;
+  const p = local / (shot.end - shot.start);
+  if (shot.title) {
+    titleCard(trailer, local);
+  } else if (shot.clip) {
+    drawFrame(frameAt(shot, t), p);
+    // A short fade in from black on each cut.
+    if (local < 0.2) {
+      g.fillStyle = `rgba(0, 0, 0, ${1 - local / 0.2})`;
+      g.fillRect(0, 0, W, H);
+    }
+    // Widescreen bars.
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, W, 56);
+    g.fillRect(0, H - 56, W, 56);
+    caption(shot.caption, Math.min(1, local / 0.3) * Math.min(1, (shot.end - t) / 0.3));
+  } else {
+    caption(shot.card, Math.min(1, local / 0.4) * Math.min(1, (shot.end - t) / 0.4), true);
+  }
+  // Fade the whole thing out at the very end.
+  const total = shots[shots.length - 1].end;
+  if (total - t < 1.2) {
+    g.fillStyle = `rgba(0, 0, 0, ${1 - (total - t) / 1.2})`;
+    g.fillRect(0, 0, W, H);
+  }
+  return true;
+}
+
+// ---------- Music ----------
+// A drone under everything, a pulsing bass that builds, a boom on every cut,
+// a rising swell into the title card and a final hit.
+
+function music(ctx, out, shots) {
+  const t0 = ctx.currentTime + 0.1;
+  const total = shots[shots.length - 1].end;
+  const titleAt = shots[shots.length - 1].start;
+  const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  const d = noise.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+
+  const env = (param, at, peak, attack, decay) => {
+    param.setValueAtTime(0.0001, at);
+    param.exponentialRampToValueAtTime(peak, at + attack);
+    param.exponentialRampToValueAtTime(0.0001, at + attack + decay);
+  };
+  const osc = (type, freq, at, dur, gain, to = null, dest = out) => {
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, at);
+    if (to) o.frequency.exponentialRampToValueAtTime(to, at + dur);
+    const gn = ctx.createGain();
+    env(gn.gain, at, gain, 0.01, dur);
+    o.connect(gn).connect(dest);
+    o.start(at);
+    o.stop(at + dur + 0.1);
+  };
+  const lowpass = (freq) => {
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = freq;
+    return f;
+  };
+
+  // The drone: two detuned saws through a slowly opening filter, until the title.
+  const droneF = lowpass(200);
+  droneF.frequency.setValueAtTime(200, t0);
+  droneF.frequency.linearRampToValueAtTime(1400, t0 + titleAt);
+  const drone = ctx.createGain();
+  drone.gain.setValueAtTime(0.0001, t0);
+  drone.gain.exponentialRampToValueAtTime(0.13, t0 + 3);
+  drone.gain.setValueAtTime(0.13, t0 + titleAt - 0.05);
+  drone.gain.exponentialRampToValueAtTime(0.0001, t0 + titleAt + 0.2);
+  droneF.connect(drone).connect(out);
+  for (const f of [55, 55.4, 82.6]) {
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.value = f;
+    o.connect(droneF);
+    o.start(t0);
+    o.stop(t0 + titleAt + 0.5);
+  }
+
+  // A pulsing bass on eighth notes, from the first real shot, louder as it goes.
+  const pulseFrom = shots[1].start;
+  const notes = [55, 55, 55, 65.4, 55, 55, 49, 52];
+  for (let t = pulseFrom, n = 0; t < titleAt - 0.01; t += BEAT / 2, n++) {
+    const level = 0.05 + 0.12 * ((t - pulseFrom) / (titleAt - pulseFrom));
+    osc('square', notes[Math.floor(n / 2) % notes.length], t0 + t, BEAT / 2 * 0.8, level, null);
+    // A tick on the off-beats once it's going.
+    if (n % 2 === 1 && t > titleAt * 0.4) {
+      const s = ctx.createBufferSource();
+      s.buffer = noise;
+      const f = ctx.createBiquadFilter();
+      f.type = 'highpass';
+      f.frequency.value = 6000;
+      const gn = ctx.createGain();
+      env(gn.gain, t0 + t, 0.05, 0.002, 0.05);
+      s.connect(f).connect(gn).connect(out);
+      s.start(t0 + t, Math.random());
+      s.stop(t0 + t + 0.1);
+    }
+  }
+
+  // A boom on every cut (bigger on the captioned ones).
+  for (const s of shots.slice(1)) {
+    const at = t0 + s.start;
+    const big = !!s.caption || !!s.title;
+    osc('sine', big ? 70 : 90, at, big ? 1.2 : 0.4, big ? 0.5 : 0.22, 30);
+    const src = ctx.createBufferSource();
+    src.buffer = noise;
+    const gn = ctx.createGain();
+    env(gn.gain, at, big ? 0.25 : 0.1, 0.005, 0.5);
+    src.connect(lowpass(900)).connect(gn).connect(out);
+    src.start(at);
+    src.stop(at + 0.7);
+  }
+
+  // The swell into the title: rising noise and a rising tone.
+  const swellAt = t0 + titleAt - 4 * BEAT;
+  const sw = ctx.createBufferSource();
+  sw.buffer = noise;
+  sw.loop = true;
+  const swf = ctx.createBiquadFilter();
+  swf.type = 'bandpass';
+  swf.frequency.setValueAtTime(300, swellAt);
+  swf.frequency.exponentialRampToValueAtTime(5000, t0 + titleAt);
+  const swg = ctx.createGain();
+  swg.gain.setValueAtTime(0.0001, swellAt);
+  swg.gain.exponentialRampToValueAtTime(0.35, t0 + titleAt - 0.02);
+  swg.gain.exponentialRampToValueAtTime(0.0001, t0 + titleAt + 0.05);
+  sw.connect(swf).connect(swg).connect(out);
+  sw.start(swellAt);
+  sw.stop(t0 + titleAt + 0.2);
+  osc('sawtooth', 110, swellAt, 4 * BEAT, 0.08, 440);
+
+  // The title hit: a big chord ringing out, with a goopy "bloop" on top.
+  const hitAt = t0 + titleAt;
+  const chordBus = lowpass(1600);
+  chordBus.connect(out);
+  for (const f of [55, 110, 164.8, 220, 261.6, 329.6]) osc('sawtooth', f, hitAt, 5, 0.06, null, chordBus);
+  osc('sine', 300, hitAt + 0.35, 0.25, 0.25, 900);
+  osc('sine', 260, hitAt + 0.7, 0.2, 0.18, 700);
+  return total;
+}
+
+// ---------- Playing and recording ----------
+
+// MediaRecorder leaves the length out of a WebM file, so players can't show
+// a seek bar. Write it into the file's Info element (in milliseconds).
+async function withDuration(blob, ms) {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const find = (id, from = 0) => {
+    for (let i = from; i < bytes.length - id.length; i++) if (id.every((b, k) => bytes[i + k] === b)) return i;
+    return -1;
+  };
+  const info = find([0x15, 0x49, 0xa9, 0x66]);
+  if (info < 0) return blob;
+  // The size after the ID: a variable-length number.
+  const first = bytes[info + 4];
+  let len = 1;
+  while (len <= 8 && !(first & (0x80 >> (len - 1)))) len++;
+  let size = first & (0xff >> len);
+  for (let k = 1; k < len; k++) size = size * 256 + bytes[info + 4 + k];
+  const bodyStart = info + 4 + len;
+  const body = bytes.subarray(bodyStart, bodyStart + size);
+  // (Already has one: leave it.)
+  for (let i = 0; i < body.length - 1; i++) if (body[i] === 0x44 && body[i + 1] === 0x89) return blob;
+  // Duration: ID 0x4489, an 8-byte float.
+  const duration = new Uint8Array(11);
+  duration.set([0x44, 0x89, 0x88]);
+  new DataView(duration.buffer).setFloat64(3, ms);
+  const newSize = size + duration.length;
+  const sizeBytes = new Uint8Array(8);
+  sizeBytes[0] = 0x01;
+  for (let k = 7, v = newSize; k >= 1; k--, v = Math.floor(v / 256)) sizeBytes[k] = v & 0xff;
+  return new Blob([bytes.subarray(0, info + 4), sizeBytes, body, duration, bytes.subarray(bodyStart + size)], { type: blob.type });
+}
+
+let playing = null;
+let lastVideo = null;
+
+async function play(n, { record = false } = {}) {
+  const trailer = TRAILERS[n];
+  const shots = timeline(trailer);
+  // Fetch every frame first, and decode the first shot's.
+  await fetchFrames(shots);
+  const first = shots.find((x) => x.clip);
+  if (first) {
+    frameAt(first, first.start);
+    await Promise.all([...decoded.values()].filter((v) => v.then));
+  }
+  await document.fonts.ready;
+  const ctx = new AudioContext();
+  await ctx.resume();
+  const master = ctx.createGain();
+  master.gain.value = 0.9;
+  master.connect(ctx.destination);
+  const dest = ctx.createMediaStreamDestination();
+  master.connect(dest);
+  const total = music(ctx, master, shots);
+
+  let recorder = null;
+  const chunks = [];
+  if (record) {
+    const stream = new MediaStream([...canvas.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+    const type = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
+    recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8_000_000 });
+    recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    recorder.start(1000);
+  }
+  const start = ctx.currentTime + 0.1;
+  const token = {};
+  playing = token;
+  await new Promise((done) => {
+    const tick = () => {
+      if (playing !== token) return done();
+      const t = Math.max(0, ctx.currentTime - start);
+      if (!frame(trailer, shots, t) || t > total) return done();
+      requestAnimationFrame(tick);
+    };
+    tick();
+  });
+  if (recorder) {
+    await new Promise((r) => { recorder.onstop = r; recorder.stop(); });
+    const blob = await withDuration(new Blob(chunks, { type: 'video/webm' }), total * 1000);
+    lastVideo = { blob, name: `goob-infection-chapter-${n}-trailer.webm` };
+    document.getElementById('save').disabled = false;
+  }
+  setTimeout(() => ctx.close(), 500);
+  return lastVideo;
+}
+
+document.getElementById('play1').addEventListener('click', () => play(1, { record: true }));
+document.getElementById('play2').addEventListener('click', () => play(2, { record: true }));
+document.getElementById('save').addEventListener('click', () => {
+  if (!lastVideo) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(lastVideo.blob);
+  a.download = lastVideo.name;
+  a.click();
+});
+
+// ?chapter=N&record: play and record straight away; the video ends up in
+// window.trailerVideo as a base64 data URL (for a script to save).
+const params = new URLSearchParams(location.search);
+if (params.has('record')) {
+  document.body.classList.add('recording');
+  window.trailerVideo = null;
+  play(Number(params.get('chapter') ?? 1), { record: true }).then((video) => {
+    const reader = new FileReader();
+    reader.onload = () => { window.trailerVideo = reader.result; };
+    reader.readAsDataURL(video.blob);
+  });
+} else {
+  // A still of the first trailer's title card until you press play.
+  titleCard(TRAILERS[1], 10);
+}
+</script>
+</body>
+</html>

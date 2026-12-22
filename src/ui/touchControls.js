@@ -23,7 +23,6 @@ const BUTTONS = [
 ];
 const SMALL = [
   ['Let go', 'KeyQ', 'tap'],
-  ['Marcy', 'KeyX', 'tap'],
   ['Files', 'KeyJ', 'tap'],
 ];
 

@@ -627,7 +627,6 @@ function showKeyGuide() {
       ['Knock out a guard: air blast, up close', k('blast')],
       ['Car: gas / brake, steer', `${k('forward')} / ${k('back')}, ${k('left')} ${k('right')}`],
       ['Car: handbrake / get out', `${k('jump')} / ${k('interact')}`],
-      ['Marcy: distract the nearest guard', k('distract')],
     );
   } else {
     rows.push(['Crouch', k('crouch')], ['Let go of a bin', k('letGo')]);
@@ -910,6 +909,8 @@ const timerEl = document.getElementById('timer'); // see showTimer
 let timerShown = '';
 let debug = params.has('debug');
 const noLock = params.has('nolock');
+// ?nohud: hide the HUD (clean screenshots, e.g. for the trailers).
+if (params.has('nohud')) document.body.classList.add('nohud');
 // ?god: guards and cameras never catch you, no suit damage (testing).
 if (params.has('god')) chapter.god = true;
 // ?earn=chapter1,chapter2: earn those achievements now (testing chapter select).
@@ -945,7 +946,7 @@ if (look) {
   player.updateCamera();
 }
 // ?probe: a handle for test scripts to read the game's state.
-if (params.has('probe')) window.goobProbe = { player, input, touch, camera, vacuum, settings, goob, endChapter, pauseGame, get state() { return state; } };
+if (params.has('probe')) window.goobProbe = { player, input, touch, camera, vacuum, settings, goob, world, cast, chapter, antidote, endChapter, pauseGame, get state() { return state; } };
 // ?routes: walking distances along part 2's whole route (testing its
 // length), and whether its pickups are clear of furniture.
 if (params.has('routes')) {
@@ -1222,7 +1223,7 @@ async function runStartupSimulation() {
     const npc = cast.all.find((n) => n.name === params.get('report'));
     const open = world.doors.filter((d) => d.isOpen).map((d) => d.label);
     console.log(`[report] open doors: ${open.join(', ') || 'none'}; suit ${Math.ceil(player.suit)}%; you at ${player.pos.x.toFixed(2)}, ${player.pos.y.toFixed(2)}, ${player.pos.z.toFixed(2)} (${world.locationAt(player.pos)})`);
-    const bins = chapter.hauler.bins.map((b, i) => `${i}: ${b.group.position.x.toFixed(1)},${b.group.position.y.toFixed(1)},${b.group.position.z.toFixed(1)}${b.loaded ? ' loaded' : ''}${b === chapter.hauler.towed ? ' towed' : ''}`).join(', ');
+    const bins = chapter.hauler.bins.map((b, i) => `${i}: ${b.group.position.x.toFixed(1)},${b.group.position.y.toFixed(1)},${b.group.position.z.toFixed(1)}${b.loaded ? ' loaded' : ''}`).join(', ');
     console.log(`[report] bins ${bins}; elevator car at y ${world.elevator.carY.toFixed(2)} ${world.elevator.phase}`);
     const byFloor = {};
     for (const blob of goob.blobs.values()) {
@@ -1231,10 +1232,8 @@ async function runStartupSimulation() {
     }
     console.log(`[report] goob volume by area: ${JSON.stringify(byFloor)}`);
     console.log(`[report] elevator music level ${world.musicLevelAt(player.pos).toFixed(2)}`);
-    const mc = chapter.sidekick;
-    console.log(`[report] Marcy: ${mc.place} at ${mc.npc.pos.x.toFixed(1)}, ${mc.npc.pos.y.toFixed(1)}, ${mc.npc.pos.z.toFixed(1)} visible ${mc.npc.person.root.visible} suited ${!!mc.npc.person.suited}${mc.errand ? ` errand ${mc.errand.phase} ${mc.errand.t.toFixed(0)} s` : ''}${mc.waiting ? ' waiting' : ''}${mc.holding ? ' holding' : ''}`);
     if (chapter.chapter === 2) {
-      const gs = chapter.ch2.guards.filter((g) => g.active).map((g) => `${g.name}${g.soaked ? ' (soaked' + (g.curedNow ? ', cured' : '') + ')' : ''} at ${g.pos.x.toFixed(1)},${g.pos.z.toFixed(1)}${g.distraction ? ' distracted' : ''}${g.stagger > 0 ? ' staggered' : ''}${g.out > 0 ? ' out' : ''}`);
+      const gs = chapter.ch2.guards.filter((g) => g.active).map((g) => `${g.name}${g.soaked ? ' (soaked' + (g.curedNow ? ', cured' : '') + ')' : ''} at ${g.pos.x.toFixed(1)},${g.pos.z.toFixed(1)}${g.stagger > 0 ? ' staggered' : ''}${g.out > 0 ? ' out' : ''}`);
       console.log(`[report] guards: ${gs.join('; ') || 'none'}`);
       console.log(`[report] extras: ${chapter.ch2.extras.map((e) => `${e.kind}${e.taken ? ' taken' : ''}${e.shownNow ? '' : ' hidden'}`).join(', ')}; quiet ${!!player.quiet}; strength ${antidote.strength}`);
     }
@@ -1303,6 +1302,22 @@ runStartupSimulation().then(() => {
   for (const b of screens.title.querySelectorAll('.menu button')) b.disabled = false;
   updateTitleExtras();
   clock.getDelta();
+  // ?film: no running loop; a script steps the game one frame at a time
+  // (steady 30 fps however slow drawing is) and gets each frame as a JPEG.
+  // For recording footage, e.g. the trailers.
+  if (params.has('film')) {
+    window.goobFilm = {
+      frame(dt = 1 / 30, quality = 0.9) {
+        if (state === 'playing') tickRun(dt);
+        step(dt);
+        showStaticFor(camera.position);
+        gfx.render();
+        input.endFrame();
+        return canvas.toDataURL('image/jpeg', quality);
+      },
+    };
+    return;
+  }
   gfx.renderer.setAnimationLoop(() => {
     const dt = clock.getDelta();
     // The speedrun timer counts real time while playing (pauses don't).

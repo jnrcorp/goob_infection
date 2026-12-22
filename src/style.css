@@ -70,22 +70,6 @@ html, body {
   transition: top 0.5s;
 }
 
-/* A line from someone with you (Marcy), low on the screen, like a subtitle. */
-#bark {
-  position: absolute;
-  left: 50%;
-  bottom: 14vh;
-  transform: translateX(-50%);
-  max-width: min(80vw, 680px);
-  padding: 5px 12px;
-  background: rgba(6, 12, 6, 0.6);
-  text-align: center;
-}
-
-#bark-speaker {
-  color: var(--goob);
-}
-
 #objective {
   position: absolute;
   top: 46px;
@@ -1336,3 +1320,4 @@ body.touch #pause-keys { display: none; }
 #timer.unranked { opacity: 0.6; }
 body.touch #timer { top: 52px; }
 .title-screen .best-times { margin: -10px 0 0; }
+body.nohud #hud { display: none; }

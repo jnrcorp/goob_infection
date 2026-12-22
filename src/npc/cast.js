@@ -196,10 +196,6 @@ const DESK_WORKERS = [
     "Don't look directly at the goob. That's not a rule. I just don't like it.",
     'Do the Mars people pay in space money? Asking for my 401k.',
   ] },
-  { seat: 10, name: 'Marcy', look: look(0xc2b280, 'navy', 0, 'red'), lines: [
-    "We sit back to back, so technically I'm your emotional support coworker.",
-    'Bring me back a Mars rock. Or a Mars anything.',
-  ] },
   { seat: 13, name: 'Kevin', look: look(0x4f6d4a, 'charcoal', 1, 'brown'), lines: [
     'The printer is jammed again. I think there is goob in the rollers.',
     'Do not tell Dale I am playing solitaire.',
