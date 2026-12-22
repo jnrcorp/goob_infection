@@ -18,7 +18,6 @@ export const ACHIEVEMENTS = [
   { id: 'badges', title: 'Never Forgotten', text: 'Find all five missing employees’ badges.' },
   { id: 'extras', title: 'Prepared', text: 'Find the quiet boots and the antidote concentrate.' },
   { id: 'ghost', title: 'Ghost', text: 'Get the B3 keycard without being caught.' },
-  { id: 'distract', title: 'Look Over There', text: 'Have Marcy distract five guards.', stat: 'distract', goal: 5 },
   { id: 'chapter2', title: 'The True Facility', text: 'Finish chapter 2.' },
   { id: 'chapter2Hard', title: 'Overtime', text: 'Finish chapter 2 on Hard.' },
   { id: 'photo', title: 'Say Goob', text: 'Save a picture in photo mode.' },

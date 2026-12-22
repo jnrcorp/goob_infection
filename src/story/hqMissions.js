@@ -241,7 +241,7 @@ export class Batch8 {
 const HOSTAGES = [
   {
     name: 'Officer Diaz', officer: 0, x: 3.5, y: 4, z: 21.6, yaw: Math.PI / 2, where: '2F conference room',
-    guard: { name: 'Guard Rook', look: { skin: 0xe0ac69, hair: 0x111111 }, route: [{ x: 8.4, z: 20.2, wait: 3 }, { x: 8.4, z: 23.3, wait: 3 }] },
+    guard: { name: 'Guard Rook', look: { skin: 0xe0ac69, hair: 0x111111 }, route: [{ x: 6.4, z: 20.2, wait: 3 }, { x: 6.4, z: 23.3, wait: 3 }] }, // (clear of the door, at x 10)
     line: 'Champ! They jumped me on the stairs. Kim’s holding the lobby? Good. I’ll get down there. Watch yourself.',
     more: 'Some of the night shift are still wandering around green. Hank the janitor’s one of them, and he’s got the roof key.',
   },

@@ -13,11 +13,6 @@ export const DIFFICULTIES = {
     lockdownSeconds: 300, // the escape at the end: time to get out before the building seals
     goobSpread: 0.25,     // how fast goob grows and spreads (1 = full speed)
     goobSeep: 0,          // seconds between goob seeping through the vents from the worst floor to the next (0: never)
-    // What Marcy does beyond following you and shoving (see story/sidekick.js):
-    // banter (reacts to what you do), talk (options when you talk to her),
-    // warn (calls out infected behind you, every warnEvery seconds at most),
-    // doors (holds the elevator for you), bins (takes a bin to the freezer).
-    marcy: { banter: true, talk: true, warn: true, warnEvery: 5, doors: true, bins: true },
   },
   normal: {
     label: 'Normal',
@@ -29,7 +24,6 @@ export const DIFFICULTIES = {
     lockdownSeconds: 210,
     goobSpread: 0.6,
     goobSeep: 75,
-    marcy: { banter: true, talk: true, warn: true, warnEvery: 14, doors: false, bins: false },
   },
   hard: {
     label: 'Hard',
@@ -41,7 +35,6 @@ export const DIFFICULTIES = {
     lockdownSeconds: 150,
     goobSpread: 1,
     goobSeep: 40,
-    marcy: { banter: false, talk: false, warn: false, warnEvery: 0, doors: false, bins: false },
   },
 };
 

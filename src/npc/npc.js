@@ -63,6 +63,7 @@ export class NPC {
 
   reset() {
     const d = this.def;
+    this.wanderBox = null;
     this.pos.set(d.x, d.y, d.z);
     this.yaw = d.yaw ?? 0;
     this.mode = d.mode ?? 'stand';
@@ -180,6 +181,7 @@ export class NPC {
   // dock...) and pick up their normal routine: typing, sitting, laps.
   cure(lines) {
     cureBurst(this.pos);
+    this.wanderBox = null;
     this.mode = 'returning';
     this.cured = true;
     this.brain = null;
@@ -210,6 +212,12 @@ export class NPC {
     const a = Math.random() * Math.PI * 2;
     const r = 0.5 + Math.random() * 1.5;
     const target = { x: this.home.x + Math.cos(a) * r, z: this.home.z + Math.sin(a) * r };
+    // (Kept inside an area, if there is one: the back of a cell, say.)
+    const box = this.wanderBox;
+    if (box) {
+      target.x = Math.min(box.x1, Math.max(box.x0, target.x));
+      target.z = Math.min(box.z1, Math.max(box.z0, target.z));
+    }
     const from = new THREE.Vector3(this.pos.x, this.pos.y + 0.5, this.pos.z);
     const dir = new THREE.Vector3(target.x - this.pos.x, 0, target.z - this.pos.z);
     const dist = dir.length();
