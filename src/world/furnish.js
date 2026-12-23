@@ -70,7 +70,6 @@ export function furnish({ builder: b, scene, materials }) {
   sign(scene, 'MAIL', 20.88, 2.55, 8, 'w', { w: 0.8, h: 0.28 });
 
   // Corridor
-  fireExtinguisher(b, scene, 8.6, 0.95, 10.1, 'n');
   b.box(9, 1.3, 12.87, 11, 2.1, 12.9, 'cardboard', NC);
   waterCooler(b, 0.4, 10.35);
   bin(b, 23.5, 10.4);
@@ -220,6 +219,8 @@ export function furnish({ builder: b, scene, materials }) {
 
   // Air vent grilles, low on the walls.
   for (const v of BUILDING.vents) vent(b, v);
+
+  for (const e of BUILDING.extinguishers) fireExtinguisher(b, scene, e.x, e.y, e.z, e.facing);
 
   return out;
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toTexture } from '../render/textures.js';
 import { placer } from './furniture.js';
 
@@ -53,33 +54,61 @@ export function fireExtinguisher(b, scene, x, y, z, facing) {
   p.shape(new THREE.CylinderGeometry(0.015, 0.03, 0.15, 16), -0.125, 0.15, AXIS_Z + 0.015, 'rubber');
   p(-0.125, 0.24, AXIS_Z + 0.009, -0.08, 0.255, AXIS_Z + 0.021, 'steel', NC);
 
-  // Printed parts: the gauge's dial, the label around the front of the
-  // cylinder, and the sign on the wall.
-  const print = (geometry, material, ly, lz) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    const at = p.point(0, lz);
-    mesh.position.set(at.x, y + ly, at.z);
-    mesh.rotation.y = ROT[facing] * Math.PI / 2;
-    scene.add(mesh);
-  };
-  print(new THREE.CircleGeometry(0.02, 20), printed(128, 128, drawGauge), 0.52, AXIS_Z + 0.038);
-  const arc = 2.2;
-  print(new THREE.CylinderGeometry(RADIUS + 0.002, RADIUS + 0.002, 0.17, 20, 1, true, -arc / 2, arc), printed(512, 440, drawLabel), 0.215, AXIS_Z);
-  print(new THREE.PlaneGeometry(0.27, 0.3375), printed(512, 640, drawSign), 0.83, 0.012);
+  // The sign's backing plate.
   p(-0.135, 0.66125, 0, 0.135, 0.99875, 0.01, 'metal', NC);
+
+  // Printed parts: the gauge's dial, the label around the front of the
+  // cylinder, and the sign on the wall, merged into one mesh.
+  const arc = 2.2;
+  const prints = mergeGeometries([
+    fromAtlas(new THREE.CircleGeometry(0.02, 20), ATLAS.gauge).translate(0, 0.52, AXIS_Z + 0.038),
+    fromAtlas(new THREE.CylinderGeometry(RADIUS + 0.002, RADIUS + 0.002, 0.17, 20, 1, true, -arc / 2, arc), ATLAS.label).translate(0, 0.215, AXIS_Z),
+    fromAtlas(new THREE.PlaneGeometry(0.27, 0.3375), ATLAS.sign).translate(0, 0.83, 0.012),
+  ]);
+  const mesh = new THREE.Mesh(prints, printMaterial());
+  mesh.position.set(x, y, z);
+  mesh.rotation.y = ROT[facing] * Math.PI / 2;
+  scene.add(mesh);
 }
 
-// A material with a picture drawn on a canvas, a bit dim (bright whites would
-// bloom), glowing faintly so it can be read in dark rooms.
-function printed(width, height, draw) {
+// Every extinguisher's printed parts share one canvas; where each is on it.
+const ATLAS_W = 1024;
+const ATLAS_H = 640;
+const ATLAS = {
+  sign: { x: 0, y: 0, w: 512, h: 640, draw: drawSign },
+  label: { x: 512, y: 0, w: 512, h: 440, draw: drawLabel },
+  gauge: { x: 512, y: 480, w: 128, h: 128, draw: drawGauge },
+};
+
+// Point a geometry's UVs at its part of the canvas.
+function fromAtlas(geometry, { x, y, w, h }) {
+  const uv = geometry.attributes.uv;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, (x + uv.getX(i) * w) / ATLAS_W, 1 - (y + (1 - uv.getY(i)) * h) / ATLAS_H);
+  }
+  return geometry;
+}
+
+// The shared material: a bit dim (bright whites would bloom), glowing faintly
+// so it can be read in dark rooms.
+let shared = null;
+function printMaterial() {
+  if (shared) return shared;
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  draw(canvas.getContext('2d'), width, height);
+  canvas.width = ATLAS_W;
+  canvas.height = ATLAS_H;
+  const g = canvas.getContext('2d');
+  for (const part of Object.values(ATLAS)) {
+    g.save();
+    g.translate(part.x, part.y);
+    part.draw(g, part.w, part.h);
+    g.restore();
+  }
   const map = toTexture(canvas, 4);
   map.magFilter = THREE.LinearFilter;
   map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping;
-  return new THREE.MeshLambertMaterial({ map, color: 0xc4c4c4, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.08 });
+  shared = new THREE.MeshLambertMaterial({ map, color: 0xc4c4c4, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.08 });
+  return shared;
 }
 
 function drawGauge(g) {
