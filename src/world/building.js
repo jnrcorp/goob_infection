@@ -572,6 +572,34 @@ export const BUILDING = {
     { x: 23.9, y: 8.35, z: 21.5, facing: 'w' },   // executive lounge
   ],
 
+  // Fire extinguishers on the walls. Position is on the wall face, at the bottom
+  // of the cylinder (95 cm up); facing as for vents.
+  extinguishers: [
+    // B3
+    { x: 24, y: -11.05, z: 17.9, facing: 's' }, // corridor, by the processing hall
+    { x: 26.4, y: -11.05, z: 13.9, facing: 's' }, // shipping bay
+    { x: 14.1, y: -11.05, z: 28.6, facing: 'e' }, // processing hall
+    { x: 11.6, y: -11.05, z: 34.1, facing: 'n' }, // isolation wing
+    // B1
+    { x: 18.9, y: -3.05, z: 12.9, facing: 's' }, // basement hall
+    { x: 3.1, y: -3.05, z: 18.2, facing: 'e' }, // server room
+    { x: 18.1, y: -3.05, z: 21.4, facing: 'e' }, // goob lab
+    // 1F
+    { x: 8.6, y: 0.95, z: 10.1, facing: 'n' }, // corridor
+    { x: 7.3, y: 0.95, z: 13.1, facing: 'n' }, // break room
+    { x: 24.1, y: 0.95, z: 13.4, facing: 'e' }, // loading dock
+    // 2F
+    { x: 14, y: 4.95, z: 12.9, facing: 's' }, // open office, by the elevator
+    { x: 20.6, y: 4.95, z: 16.1, facing: 'n' }, // kitchenette
+    // 3F
+    { x: 18.9, y: 8.95, z: 12.9, facing: 's' }, // executive floor, by the elevator
+    { x: 7.3, y: 8.95, z: 16.1, facing: 'n' }, // records room
+    // Launch site
+    { x: 96, y: 0.95, z: 24.1, facing: 'n' }, // cargo hangar
+    { x: 112.1, y: 0.95, z: 29.6, facing: 'e' }, // fuel depot
+    { x: 90.6, y: 0.95, z: -12.1, facing: 's' }, // control bunker
+  ],
+
   // Yellow drums where you empty the vacuum tank.
   bins: [
     { x: 11.8, y: 0, z: 12.45 },  // 1F corridor
