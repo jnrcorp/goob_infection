@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createRng } from '../core/random.js';
 import { BUILDING } from './building.js';
+import { fireExtinguisher } from './extinguisher.js';
 import { furnishLaunchSite } from './launchSite.js';
 import {
   bed, bench, bin, cabinet, chair, chairsAround, counter, couch, crate, desk, forklift, fridge, goobCanister,
@@ -69,7 +70,7 @@ export function furnish({ builder: b, scene, materials }) {
   sign(scene, 'MAIL', 20.88, 2.55, 8, 'w', { w: 0.8, h: 0.28 });
 
   // Corridor
-  b.box(8.5, 1.0, 10.1, 8.7, 1.5, 10.25, 'red', NC);
+  fireExtinguisher(b, scene, 8.6, 0.95, 10.1, 'n');
   b.box(9, 1.3, 12.87, 11, 2.1, 12.9, 'cardboard', NC);
   waterCooler(b, 0.4, 10.35);
   bin(b, 23.5, 10.4);
